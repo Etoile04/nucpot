@@ -13,8 +13,9 @@
 #     snapshots produced by the gated run-backup.sh — verified here via
 #     `shasum -c MANIFEST.sha256` BEFORE anything ships (fail-closed).
 #   * redis: fork-based RDB snapshot over the replication protocol
-#     (`redis-cli --rdb`), pulled over the host-published TCP port from a
-#     disposable redis:7-alpine container — NO exec into prod containers,
+#     (`redis-cli --rdb`), pulled by a disposable redis:7-alpine container
+#     joined to the prod docker network (`nucpot-prod_prod`) — NO host TCP
+#     port publish, NO exec into prod containers,
 #     NO prod volume mounts, NO restarts.
 #
 # Fences (NFM-6018): no prod container restarts; nothing large lands on the
@@ -38,7 +39,9 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 STAMP_ROOT="${NFM6018_STAMP_ROOT:-/var/lib/nfmdeploy/nucpot-backups}"
 Z203="z203"                                # ssh config alias -> 100.70.30.21 via Tailscale
 Z203_ROOT="backups/nucpot-mac-studio"      # relative to z203 $HOME (z203 user has no sudo)
-REDIS_TCP_PORT="6380"                      # nucpot-prod-redis host-published port
+REDIS_NET="nucpot-prod_prod"                # prod compose network — redis is network-internal only
+REDIS_SVC="nucpot-prod-redis"               # compose service DNS name
+REDIS_PORT="6379"                           # in-network redis port
 REDIS_IMAGE="redis:7-alpine"
 KEEP=14                                    # daily stamps retained on z203
 STAMP_MAX_AGE_H=26
@@ -88,7 +91,7 @@ log "rsync stamp ok: $STAMP"
 TMP_RDB="$(mktemp /tmp/nfm6018-redis.XXXXXX.rdb)"
 TMP_META="$(mktemp /tmp/nfm6018-redis-meta.XXXXXX.txt)"
 
-if ! docker run --rm "$REDIS_IMAGE" sh -c "redis-cli -h host.docker.internal -p ${REDIS_TCP_PORT} --rdb -" > "$TMP_RDB"; then
+if ! docker run --rm --network "$REDIS_NET" "$REDIS_IMAGE" sh -c "redis-cli -h ${REDIS_SVC} -p ${REDIS_PORT} --rdb -" > "$TMP_RDB"; then
   die "redis-rdb-pull-failed"
 fi
 [ "$(stat -f %z "$TMP_RDB")" -gt 0 ] || die "redis-rdb-empty"
@@ -97,7 +100,7 @@ REDIS_MAGIC="$(head -c 5 "$TMP_RDB")"
 REDIS_SHA="$(shasum -a 256 "$TMP_RDB" | awk '{print $1}')"
 REDIS_BYTES="$(stat -f %z "$TMP_RDB")"
 
-if ! docker run --rm "$REDIS_IMAGE" sh -c "redis-cli -h host.docker.internal -p ${REDIS_TCP_PORT} dbsize; redis-cli -h host.docker.internal -p ${REDIS_TCP_PORT} info memory | grep '^used_memory_human'; redis-cli -h host.docker.internal -p ${REDIS_TCP_PORT} info persistence | grep '^rdb_last_bgsave_status'; redis-cli -h host.docker.internal -p ${REDIS_TCP_PORT} --scan | head -50" > "$TMP_META"; then
+if ! docker run --rm --network "$REDIS_NET" "$REDIS_IMAGE" sh -c "redis-cli -h ${REDIS_SVC} -p ${REDIS_PORT} dbsize; redis-cli -h ${REDIS_SVC} -p ${REDIS_PORT} info memory | grep '^used_memory_human'; redis-cli -h ${REDIS_SVC} -p ${REDIS_PORT} info persistence | grep '^rdb_last_bgsave_status'; redis-cli -h ${REDIS_SVC} -p ${REDIS_PORT} --scan | head -50" > "$TMP_META"; then
   die "redis-meta-pull-failed"
 fi
 

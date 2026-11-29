@@ -49,8 +49,12 @@ services:
     container_name: nucpot-prod-redis
     restart: unless-stopped
     command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
-    ports:
-      - "${PROD_REDIS_HOST_PORT:-6380}:6379"
+    # NFM-1212 security: NO host port publish (was 0.0.0.0:${PROD_REDIS_HOST_PORT:-6380},
+    # unauthenticated Redis exposed to LAN/tailnet — flagged in the #1557 content review).
+    # Redis is reachable only inside the `prod` docker network. The offsite-backup lane
+    # (scripts/host/offsite-backup/nfm-6018-z203-offsite.sh) pulls its RDB via a
+    # disposable redis-cli container joined to that network (7290ace3c) — no exec
+    # into prod containers, no prod volume mounts, no restarts.
     volumes:
       - prod-redis-data:/data
     healthcheck:
