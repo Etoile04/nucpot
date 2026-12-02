@@ -179,10 +179,20 @@ a partial/failed ship is left for forensics and ages out manually.
 - Redis is the Celery broker (12 kombu keys at establishment). Low value
   today, cheap to protect, and queue-state loss on restore is tolerable —
   but the ask named Redis explicitly, so it ships.
-- **Observation for the security backlog (out of scope here):** prod Redis is
-  published on `0.0.0.0:6380` with no password. LAN/tailnet-reachable. The
-  backup lane depends on that port; if it gets firewalled or passworded, the
-  ship script's redis step fails loudly (fail=1) rather than silently.
+- **Redis host publish history:** established on `0.0.0.0:6380` with no
+  password (LAN/tailnet-reachable — flagged to the security backlog at
+  establishment). NFM-1212 / #1574 (merged 2026-11-29) removed the publish
+  entirely and moved this lane's pull onto a prod-network join — which the
+  g2 daemon policy (ADR-013 G5 / NFM-4270) refuses on the host, breaking the
+  redis snapshot stage on the nights of 2026-11-29/30 (NFM-6089: the lane
+  cannot join `nucpot-prod_prod` with a disposable container). NFM-6089
+  reconciliation: **loopback-only `127.0.0.1:6380` publish restored** — the
+  NFM-1212 zero-LAN/tailnet-exposure guarantee is retained (reachability is
+  host-local only) and the pull runs from the default bridge via
+  `host.docker.internal`, which g2 permits. The contract is pinned by
+  `tests/scripts/test_offsite_redis_lane_contract.py`. If the publish ever
+  disappears again, the ship script's redis step fails loudly (fail=1)
+  rather than silently.
 - openrsync (macOS default) interoperates with z203's rsync 3.2.7 at
   protocol 29 — verified working; if macOS ever breaks this, switch the ship
   script to `tar | ssh` streaming.
