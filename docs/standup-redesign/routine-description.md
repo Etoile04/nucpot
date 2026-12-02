@@ -1,14 +1,15 @@
-# OKR Weekly Standup — Revision 5 (supersedes revisions 1, 2, 3, 4)
+# OKR Weekly Standup — Revision 6 (supersedes revisions 1, 2, 3, 4, 5)
 
 > Effective: next scheduled trigger (`0 9 * * 1` Asia/Shanghai, Monday 09:00). Replaces the routine whose first run produced 1 report from 22 agents (NFM-1909).
 
+> **Rev 6 landed 2026-12-01 per CEO ruling [NFM-6110](https://paperclip/NFM/issues/NFM-6110) ADOPT (2026-12-01), carrier [NFM-6111](https://paperclip/NFM/issues/NFM-6111), two-surface pattern per [NFM-5620](https://paperclip/NFM/issues/NFM-5620):** staged fan-out (3 waves × 5, ≥7-min spacing) + in-sequence post-mint verify gate. Routine-doc revision only — **no engine change** (`retryAt=null` re-arm gap and dead-carrier heartbeat are engine mechanics, sibling carrier [NFM-6112](https://paperclip/NFM/issues/NFM-6112)). First fire under this revision: W50 Monday 2026-12-07 01:00Z.
 
-> **Owner reassigned 2026-09-08 per [NFM-4435](https://paperclip/NFM/issues/NFM-4435) — CEO Lisa chose reassign (path b) over a second repair attempt (path a, NFM-3935) after the Strategy Director exhibited 2 distinct failure modes across recent weekly fires. CSO (Creative Director, `4319d71b-…`) now owns the routine and executes the 7-step fan-out on the assigned run. W38 (2026-09-14) is the first scheduled fire under the new owner.**
-This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** to all 15 reporters via a per-reporter child issue. The parent issue is no longer a single assignment to one agent; it is the synthesised surface that the assignee (CSO / Creative Director) reads to roll up the 15 individual reports.
+> **Owner reassigned 2026-09-08 per [NFM-4435](https://paperclip/NFM/issues/NFM-4435) — CEO Lisa chose reassign (path b) over a second repair attempt (path a, NFM-3935) after the Strategy Director exhibited 2 distinct failure modes across recent weekly fires. CSO (Creative Director, `4319d71b-…`) now owns the routine and executes the 8-step staged fan-out on the assigned run. W38 (2026-09-14) is the first scheduled fire under the new owner.**
+This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** to all 15 reporters via a per-reporter child issue, **minted in 3 staged waves of 5 with ≥7-minute inter-wave spacing** (rev 6). The parent issue is no longer a single assignment to one agent; it is the synthesised surface that the assignee (CSO / Creative Director) reads to roll up the 15 individual reports.
 
 ## Manual fan-out runbook — BREAK-GLASS ONLY (W44 onward)
 
-**CTO ruling 2026-10-19 ([NFM-5614](https://paperclip/NFM/issues/NFM-5614), KR-WF-5 escalation):** from Week 44 (Monday 2026-10-26) onward, executing the fan-out procedure below **manually, out-of-band, as remediation for a failed or degraded routine fire** is BREAK-GLASS ONLY. The scheduled routine itself is unchanged: the Monday 09:00 trigger fires, the routine owner executes steps 1–7 on the assigned run, exactly as before.
+**CTO ruling 2026-10-19 ([NFM-5614](https://paperclip/NFM/issues/NFM-5614), KR-WF-5 escalation):** from Week 44 (Monday 2026-10-26) onward, executing the fan-out procedure below **manually, out-of-band, as remediation for a failed or degraded routine fire** is BREAK-GLASS ONLY. The scheduled routine itself is unchanged: the Monday 09:00 trigger fires, the routine owner executes steps 1–8 on the assigned run, exactly as before.
 
 **Primary recovery path for transient flaps is the engine retry, not a manual re-run.** Evidence: 6 consecutive clean cycles W38→W43; every `acpx_turn_failed` death in the W43 Monday window (5/5) self-recovered via the engine's `transient_failure` scheduled retry within ~1–8 minutes with zero content loss. A dead or flapping fire is NOT a signal to re-execute the fan-out by hand.
 
@@ -16,7 +17,7 @@ This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** t
 - **Break-glass conditions — reactivate the manual procedure IMMEDIATELY if either occurs:**
   1. **Retry exhaustion** — a routine fire's engine retries are exhausted without a complete fan-out (missing parent issue, or fewer children than the roster).
   2. **Content loss** — any partial or lost artifact: missing children, absent roster-snapshot comment, or corrupt parent title/description.
-- **When glass is broken:** execute steps 1–7 below manually. The duplicate-suppression check — verify by `parentId` that zero children exist before creating any — is mandatory. Record the break-glass invocation on the parent issue and in the NFM-5619 thread.
+- **When glass is broken:** execute steps 1–8 below manually, **following the staged wave table** (§ Staged fan-out wave table) — a manual all-15-at-once mint recreates the exact Monday burst this revision retires. The duplicate-suppression check — verify by `parentId` that zero children exist before creating any — is mandatory. Record the break-glass invocation on the parent issue and in the NFM-5619 thread.
 - **Until then: do not manually re-run, duplicate, or "help along" the fan-out on a mere flap.** Wait for the engine retry.
 
 ## Week numbering
@@ -25,9 +26,24 @@ This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** t
 - **Compute:** `datetime.date(monday).isocalendar()` → `(iso_year, iso_week, 1)`.
 - **Verification:** the 2026-07-20 → 2026-07-26 window (NFM-1909) is ISO Week 30, **not** Week 31. The first run labelled it Week 31 because the scheme was unspecified.
 
+## Staged fan-out wave table (rev 6 — binding)
+
+**Disposition authority: CEO ruling [NFM-6110](https://paperclip/NFM/issues/NFM-6110) ADOPT (2026-12-01).** The trigger fires Monday 09:00 Asia/Shanghai (01:00Z); parent setup (steps 1–3) runs first, then child minting is staged:
+
+| Wave | Mint at (UTC) | Reporters (5) |
+|---|---|---|
+| 1 | `01:01Z` | Lisa (CEO), CTO, CPO, NDE, LSE |
+| 2 | `01:08Z` | SA, WF, SRE, RE, CR |
+| 3 | `01:15Z` | E2E-QA, UXD, RL, Novak, Petrov |
+
+- **Inter-wave spacing ≥7 min** — ≈5× the observed 60–90 s fail→succeed recovery window (CTO disposition [NFM-5614](https://paperclip/NFM/issues/NFM-5614) `d1d1a630`). The routine sleeps between mint batches (it already runs for minutes). Peak concurrency drops 15→5 sessions (−67% burst amplitude).
+- Wave-1 mints no earlier than `01:01Z` (1 min after the 01:00Z fire) so parent setup completes first.
+- All mints complete by ~`01:16Z` (09:16 Asia/Shanghai), before the reporting window opens (09:30 Shanghai). Worst-case filing start +14 min for wave-3 reporters; zero coverage change; Friday synthesis and the 02:35Z watch sweep are unaffected.
+- Wave-to-agent mapping: see the Responder Roster below, where each reporter carries a `(wave N)` annotation.
+
 ## When the routine fires
 
-The routine assignee (CSO / Creative Director) executes the following 7 steps on the assigned run:
+The routine assignee (CSO / Creative Director) executes the following 8 steps on the assigned run:
 
 1. Compute the ISO week for today:
    - `mon = today - timedelta(days=today.weekday())`
@@ -35,15 +51,30 @@ The routine assignee (CSO / Creative Director) executes the following 7 steps on
    - `sun = mon + timedelta(days=6)`
 2. Fill the **parent issue title**: `OKR Weekly Standup — Week {iso_week} ({mon} → {sun})`.
 3. Fill the **parent issue description** with the Filled Template below.
-4. For each of the 15 reporters in the Responder Roster, create a **child issue**:
+4. **Staged mint (rev 6):** for each wave in the wave table above, at its wall-clock time create that wave's 5 child issues, then **sleep until the next wave time** (≥7-minute inter-wave spacing). Each child issue:
    - title: `[Standup Week {iso_week}] {Name} — {Department}`
    - description: the Per-Responder Template below
    - `assigneeAgentId` = the reporter's agent ID (this is the per-agent wake)
    - `priority` = `medium`
    - `parentId` = parent issue id
-5. Post one parent-issue comment with the canonical roster snapshot (all 15 child issue IDs + expected reporter names). This is the audit trail.
-6. Wednesday 14:00 Asia/Shanghai: post a reminder comment on the parent, tagging reporters whose child issue status is not yet `in_progress` / `in_review` / `done`.
-7. Friday 17:00 Asia/Shanghai: synthesise and close out per §6.
+5. **Post-mint verify gate — IN-SEQUENCE, immediately after the wave-3 mint batch returns** (never on a wall-clock ~01:16Z check; see § Post-mint verify gate below): census the children by `parentId`; on a gap, top-up mint the missing roles and re-verify; post the one-line census on the weekly parent.
+6. Post one parent-issue comment with the canonical roster snapshot (all 15 child issue IDs + expected reporter names), ending with the verify-gate census line. This is the audit trail.
+7. Wednesday 14:00 Asia/Shanghai: post a reminder comment on the parent, tagging reporters whose child issue status is not yet `in_progress` / `in_review` / `done`.
+8. Friday 17:00 Asia/Shanghai: synthesise and close out per §6.
+
+## Post-mint verify gate (rev 6 — binding, in-sequence)
+
+**Binding implementation directive (CEO ruling [NFM-6110](https://paperclip/NFM/issues/NFM-6110) ADOPT, 2026-12-01):** the gate MUST run **in-sequence after the wave-3 mint batch returns** — NOT on a wall-clock ~`01:16Z` check. A stalled wave-3 would otherwise race the top-up and double-mint roles; title dedupe does not cover that class (adopting the advisory implementation note, [NFM-6110](https://paperclip/NFM/issues/NFM-6110) comment `830ceb23`).
+
+Procedure:
+
+1. Census the children of the weekly parent: `lookup_issues(parent_id=<parent-issue-id>)` must show 15. Use the lookup helper (`scripts/paperclip_issue_lookup.py`) — a bare `GET /api/issues/...` can return an error object that a naive `len()` misreads as "zero issues" ([NFM-2036](https://paperclip/NFM/issues/NFM-2036)).
+2. If fewer than 15: **top-up mint the missing roles** (same child template, same `parentId`, same `assigneeAgentId` map), then re-run the census.
+3. Post the one-line census on the weekly parent, e.g. `Verify gate: 15/15 children present` or `Verify gate: gap {roles} → top-up minted → re-verified 15/15`. This makes the W48 class structurally impossible (mid-loop death → 10/15 minted, never noticed — [NFM-6050](https://paperclip/NFM/issues/NFM-6050)) and shrinks the blast radius of any mid-loop death to at most one wave.
+
+**Side benefit:** the routine's own retry story improves — a death during wave 2 leaves 10 minted children + a verifiable gap, instead of an all-or-nothing loop.
+
+**Out of scope (guard):** the `retryAt=null` re-arm gap and the 24.3 h dead-carrier heartbeat are engine mechanics documented across watch cycles 4–7 — explicitly **not** part of this revision; sibling carrier [NFM-6112](https://paperclip/NFM/issues/NFM-6112) (CTO). No engine changes under this card.
 
 ## Reporting window
 
@@ -54,28 +85,28 @@ The routine assignee (CSO / Creative Director) executes the following 7 steps on
 
 ## Responder roster (15)
 
-Selected from the 23-agent roster. Excludes 8 with no defined OKR scope or that own the routine itself. **W38 fan-out produces 15 child issues (not 16) — CSO moved from Tier 1 reporter into the Excluded roster as the new routine owner.**
+Selected from the 23-agent roster. Excludes 8 with no defined OKR scope or that own the routine itself. **W38 fan-out produces 15 child issues (not 16) — CSO moved from Tier 1 reporter into the Excluded roster as the new routine owner.** `(wave N)` = mint wave under rev 6.
 
 ### Tier 1 — Department heads (3)
-- CEO: `0cdd447e-af66-4edf-9ab1-3fc13666fdff` (Lisa)
-- CTO: `3a0e0b92-5e86-4cd4-99fb-e84db376d5a2`
-- CPO: `7095567e-b1ff-4bba-a1ea-99263fbd48a4`
+- CEO: `0cdd447e-af66-4edf-9ab1-3fc13666fdff` (Lisa) `(wave 1)`
+- CTO: `3a0e0b92-5e86-4cd4-99fb-e84db376d5a2` `(wave 1)`
+- CPO: `7095567e-b1ff-4bba-a1ea-99263fbd48a4` `(wave 1)`
 
 ### Tier 2 — Functional specialists (9)
-- Research Director (Nuclear): `fe09f6ec-1998-46a0-96af-f0b26e79abdf`
-- Lead Engineer: `98fc3168-be45-4673-808e-22238b366352`
-- Skills Architect: `07090cce-93ea-484d-b032-5f6bb98d8996`
-- Workflow Designer: `6fbeddcd-177b-49a5-8b35-9a7b10d09248`
-- SRE Monitor: `2ee2415b-e43e-4806-888f-c231e60facaf`
-- Release Engineer: `32cfff52-c625-4734-9206-e191ff7f5fc6`
-- Code Reviewer: `aed30220-8c92-4106-ae33-c11b4d15b5f5`
-- E2E QA Tester: `b1c4ddfb-9270-46e9-8072-ef3c01eab129`
-- UXDesigner: `89823413-84e8-47fb-9748-da8fa3c26592`
+- Research Director (Nuclear): `fe09f6ec-1998-46a0-96af-f0b26e79abdf` `(wave 1)`
+- Lead Engineer (LSE): `98fc3168-be45-4673-808e-22238b366352` `(wave 1)`
+- Skills Architect (SA): `07090cce-93ea-484d-b032-5f6bb98d8996` `(wave 2)`
+- Workflow Designer (WF): `6fbeddcd-177b-49a5-8b35-9a7b10d09248` `(wave 2)`
+- SRE Monitor: `2ee2415b-e43e-4806-888f-c231e60facaf` `(wave 2)`
+- Release Engineer (RE): `32cfff52-c625-4734-9206-e191ff7f5fc6` `(wave 2)`
+- Code Reviewer (CR): `aed30220-8c92-4106-ae33-c11b4d15b5f5` `(wave 2)`
+- E2E QA Tester: `b1c4ddfb-9270-46e9-8072-ef3c01eab129` `(wave 3)`
+- UXDesigner (UXD): `89823413-84e8-47fb-9748-da8fa3c26592` `(wave 3)`
 
 ### Tier 3 — Research specialists (3)
-- Research Lead: `d258630f-75ee-45b1-8d6a-e7ded7343ab3`
-- Dr. Ingrid Novak (Optimization): `70e02e50-19ed-47ea-88a2-6078ad856815`
-- Dr. Alexander Petrov (ML): `2d421ed2-f0ae-49da-a79a-f2959c95fb25`
+- Research Lead (RL): `d258630f-75ee-45b1-8d6a-e7ded7343ab3` `(wave 3)`
+- Dr. Ingrid Novak (Optimization): `70e02e50-19ed-47ea-88a2-6078ad856815` `(wave 3)`
+- Dr. Alexander Petrov (ML): `2d421ed2-f0ae-49da-a79a-f2959c95fb25` `(wave 3)`
 
 ### Excluded (8)
 - CSO `4319d71b-…` (Creative Director) — owns the routine (reassigned from Strategy Director 2026-09-08 per [NFM-4435](https://paperclip/NFM/issues/NFM-4435))
@@ -95,7 +126,7 @@ Target participation: ≥80% (≥12 of 15) by Friday 17:00.
 ## OKR Weekly Standup — Week {iso_week} (ISO {iso_year})
 
 > Reporting window: {mon} 09:30 → {fri_date} 17:00 (Asia/Shanghai)
-> Generated: {generation_timestamp} by routine `ef3be54d-…` (doc revision 5; manual fan-out break-glass per NFM-5614)
+> Generated: {generation_timestamp} by routine `ef3be54d-…` (doc revision 6; staged 3-wave fan-out per CEO ruling NFM-6110)
 > Numbering scheme: ISO 8601 (Mon–Sun, week 1 = week containing first Thursday)
 > Compute: `datetime.date(mon).isocalendar()` → `(iso_year, iso_week, 1)`
 
@@ -184,9 +215,6 @@ empirically validated on Week 32: 9 of 16 children were `done` with 292–310 ch
 - {blockers / red KRs that need CEO/CSO attention}
 ```
 
-
-
-
 ---
 
-> **Repo-copy provenance:** synced to routine-body doc revision 5 on 2026-10-19 per [NFM-5620](https://paperclip/NFM/issues/NFM-5620) (CTO ruling [NFM-5614](https://paperclip/NFM/issues/NFM-5614)). The live description of routine `ef3be54d-b43c-4b3b-a0cb-0b79a755fb27` is canonical; this repo copy had drifted at revision 3 (landed in #477) while the routine body moved to revision 4. Any future routine-body revision should re-sync this file or replace it with a superseded pointer.
+> **Repo-copy provenance:** synced to routine-body doc revision 6 on 2026-12-01 per [NFM-6111](https://paperclip/NFM/issues/NFM-6111) (CEO ruling [NFM-6110](https://paperclip/NFM/issues/NFM-6110) ADOPT 2026-12-01). The live description of routine `ef3be54d-b43c-4b3b-a0cb-0b79a755fb27` is canonical; this repo copy is byte-identical to it except this footer (prior drift at revision 3, landed in #477, was reconciled by the rev-5 sync of 2026-10-19). Any future routine-body revision should re-sync this file or replace it with a superseded pointer.
