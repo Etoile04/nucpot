@@ -71,7 +71,11 @@ log() { echo "[$(ts)] watchdogd: $*" >> "$LOG"; }
 # (CI runs Ubuntu; the host is macOS) — wc -c is POSIX for sizes, and mtime
 # tries the BSD form first, falling back to GNU (NFM-6071 CI fix).
 fsize() { wc -c < "$1"; }
-fmtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
+# GNU stat -f <fmt> <file> fails on <fmt> but STILL prints a statfs line for
+# <file> (exit 1) — so probe with output discarded, then fetch exactly once.
+fmtime() {
+  if stat -f %m "$1" >/dev/null 2>&1; then stat -f %m "$1"; else stat -c %Y "$1"; fi
+}
 
 # Trim log beyond ~1MB (keep last 400 lines).
 if (( $(fsize "$LOG") > 1048576 )); then
