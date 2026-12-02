@@ -49,12 +49,22 @@ services:
     container_name: nucpot-prod-redis
     restart: unless-stopped
     command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
-    # NFM-1212 security: NO host port publish (was 0.0.0.0:${PROD_REDIS_HOST_PORT:-6380},
-    # unauthenticated Redis exposed to LAN/tailnet — flagged in the #1557 content review).
-    # Redis is reachable only inside the `prod` docker network. The offsite-backup lane
-    # (scripts/host/offsite-backup/nfm-6018-z203-offsite.sh) pulls its RDB via a
-    # disposable redis-cli container joined to that network (7290ace3c) — no exec
-    # into prod containers, no prod volume mounts, no restarts.
+    # NFM-1212 security: never publish on 0.0.0.0 (was
+    # 0.0.0.0:${PROD_REDIS_HOST_PORT:-6380} — unauthenticated Redis exposed to
+    # LAN/tailnet, flagged in the #1557 content review).
+    # NFM-6089 reconciliation: publish LOOPBACK-ONLY. The offsite-backup lane
+    # (scripts/host/offsite-backup/nfm-6018-z203-offsite.sh) pulls its RDB from a
+    # disposable redis-cli container on the default bridge via host.docker.internal —
+    # it cannot join the `prod` network because the g2 daemon policy (ADR-013 G5 /
+    # NFM-4270) refuses non-sanctioned `docker run` on prod networks, which is what
+    # broke the network-join lane from #1574 (7290ace3c) on the nights of
+    # 2026-11-29/30 (fail=1 redis-rdb-pull-failed). The 127.0.0.1 bind keeps the
+    # NFM-1212 guarantee — zero LAN/tailnet exposure; reachability is host-local
+    # only, apps keep consuming redis via compose-network DNS. The backup lane
+    # still runs with no exec into prod containers, no prod volume mounts, no
+    # restarts.
+    ports:
+      - "127.0.0.1:${PROD_REDIS_HOST_PORT:-6380}:6379"
     volumes:
       - prod-redis-data:/data
     healthcheck:
