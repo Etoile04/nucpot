@@ -623,11 +623,14 @@
 #       notfound — either unit LoadState=not-found (D2-G2 not yet deployed /
 #         unit removed): NOTE-class, NO WARN (a state the board already
 #         knows is in flight must not noise the WARN class).
-#       dark    — a loaded unit not active, OR both units active but
-#         registration stale (age>=600 or none_span).
+#       dark    — a loaded unit inactive (definite answer), OR both units
+#         active but registration stale (age>=600 or none_span).
 #       ok      — both units active AND registration fresh (age<600).
 #       unknown — everything else (ssh_fail, registration unreadable,
-#         none_short, garbled output): FAIL-OPEN by construction.
+#         none_short, garbled output, missing/garbled UNIT line, a
+#         non-active/non-inactive ActiveState — NFM-5969 F-A: only a
+#         definite active|inactive answer classifies the unit path):
+#         FAIL-OPEN by construction.
 #   - Severity shape (CPO dispatch, binding): replica-dark ALONE (primary
 #     green) = ONE WARN lane entry per dark tick, NOT a page — no notify,
 #     no CRITICAL line, no pending_page latch, no streak>=2 machinery, exit
@@ -1940,9 +1943,18 @@ if m:
     elif fw:
         fw_tok = "ERR(%s)" % fw.splitlines()[0][:48]
 
-# Verdict (NFM-5966 header rules).
+# Verdict (NFM-5966 header rules; F-A inconclusive-shape rule, NFM-5969).
 if rep_load == "not-found" or fwd_load == "not-found":
     verdict = "notfound"
+elif rep_active not in ("active", "inactive") or fwd_active not in ("active", "inactive"):
+    # F-A (NFM-5969): a missing/garbled UNIT line or a non-active/non-inactive
+    # ActiveState (ssh rc=0 but a degraded unit query) is NOT evidence of
+    # darkness — only a definite active/inactive answer classifies the unit
+    # path. Fail-open unknown (honesty table: garbled output => unknown):
+    # no WARN entry, dark streak frozen. Real darkness stays covered by the
+    # definite-inactive answer and the independent registration-staleness
+    # signal below.
+    verdict = "unknown"
 elif rep_active != "active" or fwd_active != "active":
     verdict = "dark"
 elif reg_tok.isdigit():
