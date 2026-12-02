@@ -67,8 +67,14 @@ touch "$LOG"
 ts() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
 log() { echo "[$(ts)] watchdogd: $*" >> "$LOG"; }
 
+# Portable stat helpers: BSD/macOS and GNU/Linux stat disagree on flags
+# (CI runs Ubuntu; the host is macOS) — wc -c is POSIX for sizes, and mtime
+# tries the BSD form first, falling back to GNU (NFM-6071 CI fix).
+fsize() { wc -c < "$1"; }
+fmtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
+
 # Trim log beyond ~1MB (keep last 400 lines).
-if (( $(stat -f %z "$LOG") > 1048576 )); then
+if (( $(fsize "$LOG") > 1048576 )); then
   tail -n 400 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 fi
 
@@ -156,7 +162,7 @@ if [[ ! -f "$GUI_WATCHDOG_LOG" ]]; then
   log "gui watchdog log missing — kickstarting com.nfm.interval-agent-watchdog"
   launchctl asuser "$GUI_UID" launchctl kickstart -k "gui/$GUI_UID/com.nfm.interval-agent-watchdog" >> "$LOG" 2>&1 || true
 else
-  age=$(( $(date +%s) - $(stat -f %m "$GUI_WATCHDOG_LOG") ))
+  age=$(( $(date +%s) - $(fmtime "$GUI_WATCHDOG_LOG") ))
   if (( age > WATCHDOG_STALE )); then
     log "gui watchdog log stale ${age}s (> ${WATCHDOG_STALE}s) — kickstarting"
     launchctl asuser "$GUI_UID" launchctl kickstart -k "gui/$GUI_UID/com.nfm.interval-agent-watchdog" >> "$LOG" 2>&1 || true
