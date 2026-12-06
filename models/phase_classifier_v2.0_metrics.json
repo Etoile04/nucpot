@@ -18,7 +18,7 @@
         "macro_f1_min": 0.65,
         "model_M_recall": 0.3151,
         "model_macro_f1": 0.677,
-        "notes": "v2.0 honest 0.6770 / 0.3151 \u2014 passes Sprint-4 dual criterion.",
+        "notes": "v2.0 honest 0.6770 / 0.3151 — passes Sprint-4 dual criterion.",
         "sprint": "Sprint 4 (v2.0 retroactive)",
         "verdict": "PASS"
       },
@@ -471,5 +471,16 @@
   "schema_sha256": "c8ab60305c93c8292a7f837658fb4405bc2b274dcba933fb965f7a80e6e24cc2",
   "seed": 42,
   "training_seconds": 2.744051459012553,
+  "v1_supersession": {
+    "artifact_status": "archaeological record only",
+    "citable_for_kr_ml1": false,
+    "disposition": "superseded-by-v2.0",
+    "hold_effect": "The 'awaiting NDE-directed re-run' framing is retired; the v1.0.0 hold is un-parked by this supersession record.",
+    "reason": "The v1.0.0 artifact (macro-F1 0.9995) was produced under a pre-GroupKFold protocol; that number is a leakage artifact and no re-run of that protocol can ever be meaningful. KR-ML-1 reports under the v2.0 dual criterion (macro-F1 + M-recall vs DummyClassifier baseline) only.",
+    "recorded_by_issue": "NFM-6104",
+    "recorded_on": "2026-12-01",
+    "recorded_per": "NDE direction comment f0dc56e3-581c-4ad1-a8fa-1e79ed91c602 on NFM-6001 (2026-11-23T02:26Z)",
+    "rerun_planned": false
+  },
   "version": "v2.0"
 }
