@@ -1,11 +1,13 @@
-# OKR Weekly Standup — Revision 6 (supersedes revisions 1, 2, 3, 4, 5)
+# OKR Weekly Standup — Revision 7 (supersedes revisions 1, 2, 3, 4, 5, 6)
 
 > Effective: next scheduled trigger (`0 9 * * 1` Asia/Shanghai, Monday 09:00). Replaces the routine whose first run produced 1 report from 22 agents (NFM-1909).
+
+> **Rev 7 landed 2026-12-07 per carrier [NFM-6153](https://paperclip/NFM/issues/NFM-6153), consequence of the [NFM-6152](https://paperclip/NFM/issues/NFM-6152) adjudication (ADOPT stands; ratification-independent under surviving options 1/2):** **inter-wave holds are platform-scheduled wakes only** — never an in-run background waiter (§ Inter-wave holds — platform-scheduled wakes only). W50 proof: parent rollup run `0b5d9bfc` died `acpx terminal limit` 01:21:48Z post-adopt; recovery run `835b8907` (07:25:30Z) minted wave 2 but its in-run ~07:33Z wave-3 hold died with the run; wave 3 was rescued only by the 08:30Z `issue_children_completed` wake applying break-glass condition 1 ([NFM-6129](https://paperclip/NFM/issues/NFM-6129) comment `d8e70e16`) — ~7 h window loss, structural if repeated. First fire under this revision: W51 Monday 2026-12-14 01:00Z.
 
 > **Rev 6 landed 2026-12-01 per CEO ruling [NFM-6110](https://paperclip/NFM/issues/NFM-6110) ADOPT (2026-12-01), carrier [NFM-6111](https://paperclip/NFM/issues/NFM-6111), two-surface pattern per [NFM-5620](https://paperclip/NFM/issues/NFM-5620):** staged fan-out (3 waves × 5, ≥7-min spacing) + in-sequence post-mint verify gate. Routine-doc revision only — **no engine change** (`retryAt=null` re-arm gap and dead-carrier heartbeat are engine mechanics, sibling carrier [NFM-6112](https://paperclip/NFM/issues/NFM-6112)). First fire under this revision: W50 Monday 2026-12-07 01:00Z.
 
 > **Owner reassigned 2026-09-08 per [NFM-4435](https://paperclip/NFM/issues/NFM-4435) — CEO Lisa chose reassign (path b) over a second repair attempt (path a, NFM-3935) after the Strategy Director exhibited 2 distinct failure modes across recent weekly fires. CSO (Creative Director, `4319d71b-…`) now owns the routine and executes the 8-step staged fan-out on the assigned run. W38 (2026-09-14) is the first scheduled fire under the new owner.**
-This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** to all 15 reporters via a per-reporter child issue, **minted in 3 staged waves of 5 with ≥7-minute inter-wave spacing** (rev 6). The parent issue is no longer a single assignment to one agent; it is the synthesised surface that the assignee (CSO / Creative Director) reads to roll up the 15 individual reports.
+This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** to all 15 reporters via a per-reporter child issue, **minted in 3 staged waves of 5 with ≥7-minute inter-wave spacing** (rev 7). The parent issue is no longer a single assignment to one agent; it is the synthesised surface that the assignee (CSO / Creative Director) reads to roll up the 15 individual reports.
 
 ## Manual fan-out runbook — BREAK-GLASS ONLY (W44 onward)
 
@@ -17,7 +19,7 @@ This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** t
 - **Break-glass conditions — reactivate the manual procedure IMMEDIATELY if either occurs:**
   1. **Retry exhaustion** — a routine fire's engine retries are exhausted without a complete fan-out (missing parent issue, or fewer children than the roster).
   2. **Content loss** — any partial or lost artifact: missing children, absent roster-snapshot comment, or corrupt parent title/description.
-- **When glass is broken:** execute steps 1–8 below manually, **following the staged wave table** (§ Staged fan-out wave table) — a manual all-15-at-once mint recreates the exact Monday burst this revision retires. The duplicate-suppression check — verify by `parentId` that zero children exist before creating any — is mandatory. Record the break-glass invocation on the parent issue and in the NFM-5619 thread.
+- **When glass is broken:** execute steps 1–8 below manually, **following the staged wave table** (§ Staged fan-out wave table) — a manual all-15-at-once mint recreates the exact Monday burst this revision retires, and manual inter-wave spacing follows the same platform-wake rule (§ Inter-wave holds — platform-scheduled wakes only). The duplicate-suppression check — verify by `parentId` that zero children exist before creating any — is mandatory. Record the break-glass invocation on the parent issue and in the NFM-5619 thread.
 - **Until then: do not manually re-run, duplicate, or "help along" the fan-out on a mere flap.** Wait for the engine retry.
 
 ## Week numbering
@@ -26,7 +28,7 @@ This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** t
 - **Compute:** `datetime.date(monday).isocalendar()` → `(iso_year, iso_week, 1)`.
 - **Verification:** the 2026-07-20 → 2026-07-26 window (NFM-1909) is ISO Week 30, **not** Week 31. The first run labelled it Week 31 because the scheme was unspecified.
 
-## Staged fan-out wave table (rev 6 — binding)
+## Staged fan-out wave table (rev 7 — binding)
 
 **Disposition authority: CEO ruling [NFM-6110](https://paperclip/NFM/issues/NFM-6110) ADOPT (2026-12-01).** The trigger fires Monday 09:00 Asia/Shanghai (01:00Z); parent setup (steps 1–3) runs first, then child minting is staged:
 
@@ -36,10 +38,27 @@ This routine creates a standup issue per ISO week (Mon–Sun) and **fans out** t
 | 2 | `01:08Z` | SA, WF, SRE, RE, CR |
 | 3 | `01:15Z` | E2E-QA, UXD, RL, Novak, Petrov |
 
-- **Inter-wave spacing ≥7 min** — ≈5× the observed 60–90 s fail→succeed recovery window (CTO disposition [NFM-5614](https://paperclip/NFM/issues/NFM-5614) `d1d1a630`). The routine sleeps between mint batches (it already runs for minutes). Peak concurrency drops 15→5 sessions (−67% burst amplitude).
+- **Inter-wave spacing ≥7 min** — ≈5× the observed 60–90 s fail→succeed recovery window (CTO disposition [NFM-5614](https://paperclip/NFM/issues/NFM-5614) `d1d1a630`). Waves are separated by **platform-scheduled wakes** (rev 7, § Inter-wave holds): a wave's run mints its 5 children, arms the next wave's wake, and ends its wave work — it never sleeps in-run for the next wave. Monitor fire is `nextCheckAt`-or-later (server poll), so actual mint times may lag the table by the poll interval; spacing only grows. Peak concurrency stays 5 sessions (−67% burst amplitude vs all-15-at-once).
 - Wave-1 mints no earlier than `01:01Z` (1 min after the 01:00Z fire) so parent setup completes first.
-- All mints complete by ~`01:16Z` (09:16 Asia/Shanghai), before the reporting window opens (09:30 Shanghai). Worst-case filing start +14 min for wave-3 reporters; zero coverage change; Friday synthesis and the 02:35Z watch sweep are unaffected.
+- All mints complete by ~`01:16Z` plus monitor poll lag (a few minutes at most), before the reporting window opens (09:30 Shanghai). Worst-case filing start +14 min (or +poll lag) for wave-3 reporters; zero coverage change; Friday synthesis and the 02:35Z watch sweep are unaffected.
 - Wave-to-agent mapping: see the Responder Roster below, where each reporter carries a `(wave N)` annotation.
+
+## Inter-wave holds — platform-scheduled wakes only (rev 7 — binding)
+
+**Rule:** any inter-wave hold, re-arm, or follow-up mint between stagger waves MUST be a platform-scheduled mechanism. NEVER an in-run background waiter/sleep armed inside the parent run. **Rule of thumb: if the run exits, the promise must survive.**
+
+**Allowed mechanisms:**
+
+1. **Issue monitor on the weekly parent (planned path).** After minting wave N's 5 children, PATCH the parent with `executionPolicy.monitor.nextCheckAt` = the next wave's mint time (+ `kind`/`serviceName`/`externalRef`/`timeoutAt`/`maxAttempts` per the platform monitor contract) and confirm the echoed `monitorNextCheckAt` is non-null. Monitor eligibility requires the parent to be agent-assigned (`assigneeAgentId` set, no user assignee) and `in_progress` — PATCH it to `in_progress` first if it is not. The server re-wakes the assignee (`issue_monitor_due`) at/after that time; that wake mints wave N+1.
+2. **Disposition wake (fallback/accident path).** `issue_children_completed` fires when all current children reach a terminal state. This is what rescued W50 wave 3 — but it is filing-latency-dependent and must not be the planned inter-wave timer.
+
+**Banned:** any `sleep`, waiter, or background timer armed inside the run for the next wave, regardless of duration. An in-run hold is a promise the run makes to itself; the run's death cancels it silently (W50 runs `0b5d9bfc` → `835b8907`, [NFM-6153](https://paperclip/NFM/issues/NFM-6153)).
+
+**Wave discipline (double-mint guard):** each wave wake mints **exactly its own wave's 5 roles** per the roster's `(wave N)` annotations — it never "tops up to 15" mid-sequence. Top-up is the verify gate's job, after wave 3 only.
+
+**Verify-gate coupling (unchanged from rev 6):** the post-mint verify gate still runs **in-sequence immediately after the wave-3 mint batch returns**, in whichever run mints wave 3 — never on a wall-clock check.
+
+**Break-glass parity:** manual break-glass execution (§ Manual fan-out runbook) follows the same platform-wake rule for inter-wave spacing.
 
 ## When the routine fires
 
@@ -51,7 +70,7 @@ The routine assignee (CSO / Creative Director) executes the following 8 steps on
    - `sun = mon + timedelta(days=6)`
 2. Fill the **parent issue title**: `OKR Weekly Standup — Week {iso_week} ({mon} → {sun})`.
 3. Fill the **parent issue description** with the Filled Template below.
-4. **Staged mint (rev 6):** for each wave in the wave table above, at its wall-clock time create that wave's 5 child issues, then **sleep until the next wave time** (≥7-minute inter-wave spacing). Each child issue:
+4. **Staged mint (rev 7):** for each wave in the wave table above, create that wave's 5 child issues at/after its wall-clock time, then **arm the next wave's platform-scheduled wake** (§ Inter-wave holds — monitor on the parent at the next wave time) and end the wave's work — never sleep in-run until the next wave. The wave-3 wake mints wave 3 and proceeds directly to step 5 in the same run. Each child issue:
    - title: `[Standup Week {iso_week}] {Name} — {Department}`
    - description: the Per-Responder Template below
    - `assigneeAgentId` = the reporter's agent ID (this is the per-agent wake)
@@ -62,7 +81,7 @@ The routine assignee (CSO / Creative Director) executes the following 8 steps on
 7. Wednesday 14:00 Asia/Shanghai: post a reminder comment on the parent, tagging reporters whose child issue status is not yet `in_progress` / `in_review` / `done`.
 8. Friday 17:00 Asia/Shanghai: synthesise and close out per §6.
 
-## Post-mint verify gate (rev 6 — binding, in-sequence)
+## Post-mint verify gate (rev 7 — binding, in-sequence)
 
 **Binding implementation directive (CEO ruling [NFM-6110](https://paperclip/NFM/issues/NFM-6110) ADOPT, 2026-12-01):** the gate MUST run **in-sequence after the wave-3 mint batch returns** — NOT on a wall-clock ~`01:16Z` check. A stalled wave-3 would otherwise race the top-up and double-mint roles; title dedupe does not cover that class (adopting the advisory implementation note, [NFM-6110](https://paperclip/NFM/issues/NFM-6110) comment `830ceb23`).
 
@@ -85,7 +104,7 @@ Procedure:
 
 ## Responder roster (15)
 
-Selected from the 23-agent roster. Excludes 8 with no defined OKR scope or that own the routine itself. **W38 fan-out produces 15 child issues (not 16) — CSO moved from Tier 1 reporter into the Excluded roster as the new routine owner.** `(wave N)` = mint wave under rev 6.
+Selected from the 23-agent roster. Excludes 8 with no defined OKR scope or that own the routine itself. **W38 fan-out produces 15 child issues (not 16) — CSO moved from Tier 1 reporter into the Excluded roster as the new routine owner.** `(wave N)` = mint wave under rev 7.
 
 ### Tier 1 — Department heads (3)
 - CEO: `0cdd447e-af66-4edf-9ab1-3fc13666fdff` (Lisa) `(wave 1)`
@@ -126,7 +145,7 @@ Target participation: ≥80% (≥12 of 15) by Friday 17:00.
 ## OKR Weekly Standup — Week {iso_week} (ISO {iso_year})
 
 > Reporting window: {mon} 09:30 → {fri_date} 17:00 (Asia/Shanghai)
-> Generated: {generation_timestamp} by routine `ef3be54d-…` (doc revision 6; staged 3-wave fan-out per CEO ruling NFM-6110)
+> Generated: {generation_timestamp} by routine `ef3be54d-…` (doc revision 7; staged 3-wave fan-out with platform-wake inter-wave holds, per CEO ruling NFM-6110 + carrier NFM-6153)
 > Numbering scheme: ISO 8601 (Mon–Sun, week 1 = week containing first Thursday)
 > Compute: `datetime.date(mon).isocalendar()` → `(iso_year, iso_week, 1)`
 
@@ -217,4 +236,4 @@ empirically validated on Week 32: 9 of 16 children were `done` with 292–310 ch
 
 ---
 
-> **Repo-copy provenance:** synced to routine-body doc revision 6 on 2026-12-01 per [NFM-6111](https://paperclip/NFM/issues/NFM-6111) (CEO ruling [NFM-6110](https://paperclip/NFM/issues/NFM-6110) ADOPT 2026-12-01). The live description of routine `ef3be54d-b43c-4b3b-a0cb-0b79a755fb27` is canonical; this repo copy is byte-identical to it except this footer (prior drift at revision 3, landed in #477, was reconciled by the rev-5 sync of 2026-10-19). Any future routine-body revision should re-sync this file or replace it with a superseded pointer.
+> **Repo-copy provenance:** synced to routine-body doc revision 7 on 2026-12-07 per [NFM-6153](https://paperclip/NFM/issues/NFM-6153) (platform-wake inter-wave holds, consequence of the [NFM-6152](https://paperclip/NFM/issues/NFM-6152) adjudication). The live description of routine `ef3be54d-b43c-4b3b-a0cb-0b79a755fb27` is canonical; this repo copy is byte-identical to it except this footer (prior drift at revision 3, landed in #477, was reconciled by the rev-5 sync of 2026-10-19). Any future routine-body revision should re-sync this file or replace it with a superseded pointer.
