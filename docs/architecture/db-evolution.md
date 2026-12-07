@@ -55,31 +55,35 @@ Every ORM model file is mapped to (a) the first migration that creates its table
 | 15 | `extraction_job` | `013_add_multimodal_job_fields` (earliest surviving extension) | 013, 014 (sync), 034, 035, 049, 051, 056, 058, 062 (FK targets) | `extraction-pipeline` |
 | 16 | `extraction_result` | `014_sync_phase2_schema_drift` | 014, 022, 039 | `extraction-pipeline` |
 | 17 | `extraction_step` | `042_extraction_step_and_chunk` | 042, 061 | `extraction-pipeline` |
-| 18 | `feedback` | `d3ddb691ae20_create_feedbacks_table` | d3 | `blog-content` |
-| 19 | `health_event` | `037_create_health_events_table` | 037 | `sync-ops` |
-| 20 | `hpc_failover_event` | `014_sync_phase2_schema_drift` | 014 | `sync-ops` |
-| 21 | `hub_node` | `015_kg_models_complete` | 015 | `knowledge-graph` |
-| 22 | `ingest_log` | `032_create_data_submission_tables` | 032 | `sync-ops` |
-| 23 | `kg` (`kg_nodes`, `kg_edges`, `kg_review_queue`, `ontology_id_map`) | `011_create_kg_tables` | 011, 015, 020 (merge), 027 (merge) | `knowledge-graph` |
-| 24 | `kg_node` | `012_create_kg_nodes_edges` | 012, 015, 014 (sync) | `knowledge-graph` |
-| 25 | `knowledge_gap` | `046_add_knowledge_gaps` | 046 | `ontology-feedback` |
-| 26 | `material` (`material_categories`, `materials`, `material_aliases`, `material_compositions`) | `009_create_phase1_core_tables` | 009, 030 (corpus ref), 031 (seed), 058 | `materials-core` |
-| 27 | `md_verification` (`md_verification_jobs`, `hpc_jobs`, `md_simulation_results`, `defect_analysis_results`, `potential_fitting_results`, `verification_results_md`) | `003_create_md_verification_tables` | 003, 005 (`verification_results_md`), 006 | `md-verification` |
-| 28 | `ontology` (`kg_entity_types`, `kg_relation_types`) | `057_create_kg_entity_and_relation_type_tables` | 057, 055 (FK) | `knowledge-graph` |
-| 29 | `ontology_version` | `044_add_ontology_version` | 044, 049, 055 | `knowledge-graph` |
-| 30 | `potential` | `003_create_potentials_table` | 003, 004 (seed), 005 (verification status) | `md-verification` |
-| 31 | `property` (`property_categories`, `property_types`, `datasets`, `property_measurements`, `measurement_conditions`) | `009_create_phase1_core_tables` | 009, 031 (seed), 033 (conditions_hash + composite UNIQUE) | `materials-core` |
-| 32 | `re_extraction_queue` | `045_add_re_extraction_queue` | 045 | `extraction-pipeline` |
-| 33 | `ref_gap_fill` (`_ref_gap_fill_staging`) | `b5f3a2c1d8e0_add_ref_gap_fill_staging` | b5, 007, 035, 036 (ref_gap_fill_simple), 060 | `extraction-pipeline` |
-| 34 | `rerun_idempotency_key` | `062_create_rerun_idempotency_keys` | 062 | `extraction-pipeline` |
-| 35 | `resource_node` | `015_kg_models_complete` | 015 | `knowledge-graph` |
-| 36 | `review` (`reviews`, `ReviewStatus`, `ReviewMixin`) | `022_phase3_review_traceability` | 022, 028 (backfill) | `review-traceability` |
-| 37 | `source` (`data_sources`, `authors`, `data_source_authors`) | `021_add_datasource_storage_columns` (extends `009` Phase-1 `data_sources`) | 021, 025 (merge), 052, 058 | `data-source` |
-| 38 | `sync_operation` | `040_create_sync_operations` | 040 | `sync-ops` |
-| 39 | `unit` (`units`, `unit_conversions`) | `009_create_phase1_core_tables` | 009 | `materials-core` |
-| 40 | `upload_session` | `032_create_data_submission_tables` | 032 | `data-source` |
-| 41 | `user` | `001_create_users_table` | 001, 015 (profile fields), 029 (service-account flag), 043 (domain_expert role) | `auth` |
-| 42 | `verification_task` | `024_create_verification_tasks_table` | 024 | `md-verification` |
+| 18 | `feature_flag` | `081_create_feature_flags_table` | 081 | `sync-ops` |
+| 19 | `feedback` | `d3ddb691ae20_create_feedbacks_table` | d3 | `blog-content` |
+| 20 | `health_event` | `037_create_health_events_table` | 037 | `sync-ops` |
+| 21 | `hpc_failover_event` | `014_sync_phase2_schema_drift` | 014 | `sync-ops` |
+| 22 | `hub_node` | `015_kg_models_complete` | 015 | `knowledge-graph` |
+| 23 | `ingest_log` | `032_create_data_submission_tables` | 032 | `sync-ops` |
+| 24 | `kg` (`kg_nodes`, `kg_edges`, `kg_review_queue`, `ontology_id_map`) | `011_create_kg_tables` | 011, 015, 020 (merge), 027 (merge) | `knowledge-graph` |
+| 25 | `kg_node` | `012_create_kg_nodes_edges` | 012, 015, 014 (sync) | `knowledge-graph` |
+| 26 | `knowledge_gap` | `046_add_knowledge_gaps` | 046 | `ontology-feedback` |
+| 27 | `material` (`material_categories`, `materials`, `material_aliases`, `material_compositions`) | `009_create_phase1_core_tables` | 009, 030 (corpus ref), 031 (seed), 058 | `materials-core` |
+| 28 | `md_verification` (`md_verification_jobs`, `hpc_jobs`, `md_simulation_results`, `defect_analysis_results`, `potential_fitting_results`, `verification_results_md`) | `003_create_md_verification_tables` | 003, 005 (`verification_results_md`), 006 | `md-verification` |
+| 29 | `ontology` (`kg_entity_types`, `kg_relation_types`) | `057_create_kg_entity_and_relation_type_tables` | 057, 055 (FK) | `knowledge-graph` |
+| 30 | `ontology_version` | `044_add_ontology_version` | 044, 049, 055 | `knowledge-graph` |
+| 31 | `potential` | `003_create_potentials_table` | 003, 004 (seed), 005 (verification status) | `md-verification` |
+| 32 | `property` (`property_categories`, `property_types`, `datasets`, `property_measurements`, `measurement_conditions`) | `009_create_phase1_core_tables` | 009, 031 (seed), 033 (conditions_hash + composite UNIQUE) | `materials-core` |
+| 33 | `rag_access_log` | `086_create_rag_access_log` | 086 | `sync-ops` |
+| 34 | `rag_index_audit_log` | `087_create_rag_index_audit_log` | 087, 090 | `sync-ops` |
+| 35 | `re_extraction_queue` | `045_add_re_extraction_queue` | 045 | `extraction-pipeline` |
+| 36 | `ref_gap_fill` (`_ref_gap_fill_staging`) | `b5f3a2c1d8e0_add_ref_gap_fill_staging` | b5, 007, 035, 036 (ref_gap_fill_simple), 060 | `extraction-pipeline` |
+| 37 | `reference_value` | `063_create_reference_values_formal` | 063 | `extraction-pipeline` |
+| 38 | `rerun_idempotency_key` | `062_create_rerun_idempotency_keys` | 062 | `extraction-pipeline` |
+| 39 | `resource_node` | `015_kg_models_complete` | 015 | `knowledge-graph` |
+| 40 | `review` (`reviews`, `ReviewStatus`, `ReviewMixin`) | `022_phase3_review_traceability` | 022, 028 (backfill) | `review-traceability` |
+| 41 | `source` (`data_sources`, `authors`, `data_source_authors`) | `021_add_datasource_storage_columns` (extends `009` Phase-1 `data_sources`) | 021, 025 (merge), 052, 058 | `data-source` |
+| 42 | `sync_operation` | `040_create_sync_operations` | 040 | `sync-ops` |
+| 43 | `unit` (`units`, `unit_conversions`) | `009_create_phase1_core_tables` | 009 | `materials-core` |
+| 44 | `upload_session` | `032_create_data_submission_tables` | 032 | `data-source` |
+| 45 | `user` | `001_create_users_table` | 001, 015 (profile fields), 029 (service-account flag), 043 (domain_expert role) | `auth` |
+| 46 | `verification_task` | `024_create_verification_tasks_table` | 024 | `md-verification` |
 
 **Reading note.** The 11 merges are tracked in §4 (sidebar) and are NOT part of the "Touched by" list — they have no schema effect but they show up in the topological chain. The 3 hex migrations that appear as model origins (`d3ddb691ae20`, `b5f3a2c1d8e0`, `054b39a26310`) are placed by chain-position per the spec's explicit rule on hex-named migrations.
 
