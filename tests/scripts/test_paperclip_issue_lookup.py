@@ -68,6 +68,11 @@ class FakeRequests:
 
     Bare per-issue URLs (``/api/issues/{uuid}``) are served from `bare` keyed by
     uuid. When `response` is set, every call returns it verbatim (error shapes).
+
+    Filter params are deliberately ignored — the dropped-param failure mode the
+    NFM-6158 incident turned on — so every positive filter test below also
+    proves the client-side ``_verified`` post-filter holds when the server
+    answers a filtered call with a superset.
     """
 
     def __init__(self, rows, bare=None, response=None):
@@ -142,11 +147,23 @@ class TestMappingFormAcceptance:
         assert isinstance(result, plu.Ok)
         assert [i["identifier"] for i in result.issues] == ["NFM-2"]
 
-    def test_mapping_unknown_key_raises_zero_http(self, api):
+    @pytest.mark.parametrize(
+        "mapping",
+        [
+            {"bogusFilter": "x"},
+            # Both names are silently ignored by the server (probed 2026-12-09,
+            # NFM-6158): the correct key is `parentId`, and there is no
+            # issue-number filter — both must raise instead of degrading.
+            {"parentIssueId": PARENT},
+            {"issueNumber": 6158},
+        ],
+        ids=["bogus-filter", "parentIssueId", "issueNumber"],
+    )
+    def test_mapping_unknown_key_raises_zero_http(self, api, mapping):
         with pytest.raises(plu.FilterError) as exc:
-            plu.lookup_issues({"bogusFilter": "x"})
+            plu.lookup_issues(mapping)
         assert api.calls == []
-        assert "bogusFilter" in str(exc.value)
+        assert next(iter(mapping)) in str(exc.value)
 
     def test_empty_mapping_is_unfiltered(self, api):
         api.rows = [row(1), row(2)]
@@ -201,9 +218,10 @@ class TestAssigneeSentinel:
         assert isinstance(result, plu.Ok)
         assert [i["identifier"] for i in result.issues] == ["NFM-1"]
 
-    def test_mapping_sentinel_form(self, api):
+    @pytest.mark.parametrize("sentinel", ["null", "None", "NIL"])
+    def test_mapping_sentinel_form(self, api, sentinel):
         api.rows = [row(1, assignee=None), row(2, assignee=AGENT)]
-        result = plu.lookup_issues({"assigneeAgentId": "null"})
+        result = plu.lookup_issues({"assigneeAgentId": sentinel})
         assert isinstance(result, plu.Ok)
         assert api.calls[0]["params"]["assigneeAgentId"] == "null"
         assert [i["identifier"] for i in result.issues] == ["NFM-1"]
