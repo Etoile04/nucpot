@@ -50,22 +50,49 @@ See NFM-4538 for the two live incidents:
     | ``lookup_issues(status="done")``       | Ok(issues=[]), 3768 matched | FilterError |
 
 The first shredded a dict onto the ``q`` positional and fuzzy-searched. The
-second relied on ``",".join("done") == "d,o,n,e"``. Both are now rejected
-pre-flight by :class:`FilterError`, and every filter that *can* be re-checked
+second relied on ``",".join("done") == "d,o,n,e"``. The bare-string status
+shape is still rejected pre-flight by :class:`FilterError`; the dict-mapping
+shape — the one callers naturally write — is **interpreted as a filter set**
+since NFM-6158 (see below). Either way, every filter that *can* be re-checked
 against the returned rows **is** re-checked locally — a server-side filter is
 treated as an optimisation, never as a guarantee.
 
-Known server-side filter support (probed 2026-09-10):
+NFM-6158 (2026-12-08/09) added three guards of its own:
+
+    | Call                                        | Was                       | Now                     |
+    |---------------------------------------------|---------------------------|-------------------------|
+    | ``lookup_issues({'parentId': P})``          | FilterError (NFM-4538)    | Ok, only true children  |
+    | ``assignee_agent_id="None"`` (or nil/NULL…) | sent raw → HTTP 500 12-08 | normalised to ``"null"`` |
+    | ``parent_id="NFM-5324"`` (not a UUID)       | sent silently             | FilterError, 0 HTTP     |
+
+The mapping form is what callers actually write — it produced this incident
+twice across NFM-4538 and NFM-6158 — so it is now first-class: keys match
+case-insensitively across camelCase and snake_case, unknown keys raise, and
+the rows are still re-verified client-side. The null-sentinel family means
+"unassigned" and is normalised to the canonical ``"null"`` the server
+documents before anything is sent. UUID-shaped filters (``assignee_agent_id``,
+``parent_id``, ``project_id``) are validated pre-flight, so no param shape can
+reach the server in a form it rejects.
+
+**Deployment staleness is itself a trap (NFM-6158):** the 2026-12-08 incident
+was *not* a regression in this file — the operational copies installed at
+``~/.paperclip/scripts/`` and the per-agent workspaces predated the NFM-4538
+fix and exhibited its pre-fix behaviour verbatim. A fix in this repo does not
+exist operationally until every deployed copy is re-synced from it. Known
+server-side filter support (probed 2026-12-09):
 
     | Parameter          | Honoured? |
     |--------------------|-----------|
-    | ``assigneeAgentId``| yes       |
+    | ``assigneeAgentId``| yes — including the literal ``null`` (= unassigned); malformed values 422 |
     | ``status``         | yes       |
     | ``projectId``      | yes       |
     | ``parentId``       | yes       |
     | ``parentIssueId``  | **no — silently ignored** (wrong name; use ``parentId``) |
     | ``identifier``     | **no — silently ignored** (use ``q`` + local exact-match) |
     | ``issueNumber``    | **no — silently ignored** |
+
+Server behaviour can drift between probes — the client-side re-verification
+is the guarantee; this table is only an optimisation note.
 
 Raised vs returned
 ------------------
@@ -102,6 +129,7 @@ from __future__ import annotations
 import os
 import re
 import urllib.parse
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Union
 
@@ -411,10 +439,31 @@ def _same(a: Any, b: str) -> bool:
     return isinstance(a, str) and a.strip().casefold() == b.casefold()
 
 
-# --- Filter shape guards (NFM-4538) -----------------------------------------
+# --- Filter shape guards (NFM-4538, extended NFM-6158) ----------------------
 # Every guard here runs before `_api_key()` and before any socket is opened, so
 # a wrong-shaped filter can never reach the server and come back as a plausible
-# unfiltered page.
+# unfiltered page — or in a shape the server rejects outright.
+
+# The server's canonical spelling for "no assignee". Callers naturally write
+# "None" or "nil"; raw non-canonical shapes were observed to 500 on the server
+# (2026-12-08, NFM-6158), so the whole family is normalised here and never
+# sent raw.
+_UNASSIGNED = "null"
+_NULLISH = frozenset({"null", "none", "nil"})
+
+# Mapping-positioned filter keys, matched case-insensitively across the
+# camelCase (server param) and snake_case (kwarg) spellings.
+_FILTER_KEY_ALIASES = {
+    "q": "q",
+    "status": "status",
+    "assigneeagentid": "assignee_agent_id",
+    "assignee_agent_id": "assignee_agent_id",
+    "parentid": "parent_id",
+    "parent_id": "parent_id",
+    "projectid": "project_id",
+    "project_id": "project_id",
+    "identifier": "identifier",
+}
 
 
 def _require_text(parameter: str, value: Any, hint: str) -> str | None:
@@ -456,12 +505,106 @@ def _require_status_list(value: Any) -> list[str] | None:
     return statuses or None
 
 
+def _require_uuid(parameter: str, value: Any, hint: str) -> str | None:
+    """Accept ``None``, a blank string, or a UUID-shaped ``str``; else FilterError.
+
+    A blank string is treated as "no filter" (the caller's evident intent), but
+    anything else non-UUID is rejected pre-flight — the server 422s malformed
+    shapes today and has 500'd on wrong shapes before (NFM-6158).
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise FilterError(parameter=parameter, received=type(value).__name__, hint=hint)
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if not _UUID.match(stripped):
+        raise FilterError(parameter=parameter, received=repr(value), hint=hint)
+    return stripped
+
+
+def _normalize_assignee(parameter: str, value: Any) -> str | None:
+    """Accept ``None``, the null-sentinel family, or an agent UUID; else FilterError.
+
+    ``"null"``/``"None"``/``"nil"`` in any casing all mean "unassigned" and are
+    normalised to the canonical ``"null"`` the server documents, so no caller
+    spelling can reach the server in a form it rejects.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise FilterError(
+            parameter=parameter,
+            received=type(value).__name__,
+            hint="expected an agent UUID string, or the literal 'null' for unassigned",
+        )
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if stripped.casefold() in _NULLISH:
+        return _UNASSIGNED
+    if _UUID.match(stripped):
+        return stripped
+    raise FilterError(
+        parameter=parameter,
+        received=repr(value),
+        hint=(
+            "expected an agent UUID, or the literal 'null' for unassigned — the server "
+            "has rejected other shapes outright (HTTP 500 on 2026-12-08, NFM-6158)"
+        ),
+    )
+
+
+def _status_values(value: Any) -> list[str] | None:
+    """Lenient status normalisation for mapping values only.
+
+    The kwarg form keeps the strict list-only rule (``",".join("done")``
+    shredding), but inside a mapping ``{"status": "todo"}`` unambiguously means
+    one status, so a bare string is wrapped here before the strict check runs.
+    """
+    if isinstance(value, str):
+        return _require_status_list([value])
+    return _require_status_list(value)
+
+
+def _filters_from_mapping(mapping: Mapping[str, Any]) -> dict[str, Any]:
+    """Interpret a mapping-positioned filter set (NFM-6158).
+
+    ``lookup_issues({"parentId": P})`` is the shape callers naturally write —
+    it produced a silent fuzzy-search superset before NFM-4538 and a hard
+    reject after it. It is now first-class: keys match case-insensitively
+    across camelCase and snake_case, unknown keys raise ``FilterError`` with
+    zero HTTP calls, and explicit kwargs still override mapping values.
+    """
+    unknown = [key for key in mapping if str(key).casefold() not in _FILTER_KEY_ALIASES]
+    if unknown:
+        raise FilterError(
+            parameter="filter mapping keys",
+            received=repr(sorted(str(key) for key in unknown)),
+            hint=(
+                "unknown filter — valid keys: q, status, assigneeAgentId, parentId, "
+                "projectId, identifier (camelCase and snake_case both accepted)"
+            ),
+        )
+
+    filters: dict[str, Any] = {}
+    for key, value in mapping.items():
+        if value is None:
+            continue
+        slot = _FILTER_KEY_ALIASES[str(key).casefold()]
+        filters.setdefault(slot, value)
+    return filters
+
+
 def _verified(
     rows: list[dict],
     *,
     status: list[str] | None,
     parent_id: str | None,
     identifier: str | None,
+    assignee_agent_id: str | None,
+    project_id: str | None,
 ) -> list[dict]:
     """Re-check server-side filters against the rows that came back.
 
@@ -478,6 +621,12 @@ def _verified(
         checked = [row for row in checked if row.get("parentId") == parent_id]
     if identifier:
         checked = [row for row in checked if _same(row.get("identifier"), identifier)]
+    if assignee_agent_id == _UNASSIGNED:
+        checked = [row for row in checked if row.get("assigneeAgentId") is None]
+    elif assignee_agent_id:
+        checked = [row for row in checked if row.get("assigneeAgentId") == assignee_agent_id]
+    if project_id:
+        checked = [row for row in checked if row.get("projectId") == project_id]
     return checked
 
 
@@ -543,7 +692,7 @@ def lookup_issue(identifier: str, max_pages: int = DEFAULT_MAX_PAGES) -> LookupR
 
 
 def lookup_issues(
-    q: str | None = None,
+    q: str | Mapping[str, Any] | None = None,
     status: list[str] | None = None,
     assignee_agent_id: str | None = None,
     project_id: str | None = None,
@@ -553,48 +702,82 @@ def lookup_issues(
 ) -> LookupResult:
     """List issues with optional filters, auto-paginating past the 1000-row cap.
 
-    Returns ``Ok`` (possibly with an empty ``issues`` list — that means the API
-    genuinely matched nothing). Inspect ``Ok.truncated`` before treating the
-    result as the complete set. Raises ``AuthError`` / ``WrongPath`` /
-    ``FilterError``.
+    Returns ``Ok`` (possibly with an empty ``issues`` list — that means no row
+    in the fetched pool satisfied the filters). Inspect ``Ok.truncated`` before
+    treating the result as the complete set. Raises ``AuthError`` / ``WrongPath``
+    / ``FilterError``.
+
+    Call shapes
+    -----------
+    Keyword arguments are the primary form. A filter **mapping** is also
+    accepted in the ``q`` slot — ``lookup_issues({"parentId": P})`` is the
+    shape callers naturally write, and NFM-4538's hard reject of it kept
+    producing surprise at call sites, so NFM-6158 made it first-class. Mapping
+    keys match case-insensitively across camelCase and snake_case
+    (``parentId`` == ``parent_id`` …); unknown keys raise ``FilterError`` with
+    zero HTTP calls; explicit kwargs override mapping values; a bare-string
+    status inside a mapping means one status.
 
     Filters
     -------
     ``q``
         Free-text relevance search. Fuzzy and server-ranked, so it is the one
         filter that is *not* re-checked locally — matching is the server's call.
-        Must be a ``str``; a mapping or sequence raises ``FilterError`` rather
-        than being serialised onto the query string.
+        A ``str`` or a filter mapping; any other shape raises ``FilterError``
+        rather than being serialised onto the query string.
     ``status``
         A **list** of status strings, e.g. ``["todo", "in_progress"]``. A bare
-        string raises ``FilterError``.
-    ``assignee_agent_id`` / ``project_id`` / ``parent_id``
-        Exact-match UUID filters, honoured server-side.
+        string via the kwarg raises ``FilterError``; inside a mapping it means
+        one status.
+    ``assignee_agent_id``
+        An agent UUID, or the literal ``"null"`` (any casing; ``"None"`` /
+        ``"nil"`` accepted) for **unassigned** issues. The sentinel family is
+        normalised to the canonical ``"null"`` before anything is sent, and
+        rows are re-verified as unassigned client-side. Malformed values raise
+        ``FilterError`` — the server has 500'd on raw wrong shapes
+        (2026-12-08, NFM-6158).
+    ``project_id`` / ``parent_id``
+        Exact-match UUID filters. Non-UUID values raise ``FilterError``
+        pre-flight (an identifier like ``"NFM-5324"`` is not a parent id).
     ``identifier``
         Exact identifier such as ``"NFM-3880"``. The server has no identifier
-        filter and silently ignores the parameter, so this narrows via ``q`` and
-        then exact-matches locally. Prefer :func:`lookup_issue` for a single
-        issue — it also returns the expanded payload.
+        filter and silently ignores the parameter, so this narrows via ``q``
+        and then exact-matches locally. Prefer :func:`lookup_issue` for a
+        single issue — it also returns the expanded payload.
 
     Every filter except ``q`` is re-verified against the returned rows, so a
     non-empty result provably satisfies what you asked for.
     """
-    q = _require_text(
-        "q",
-        q,
-        "expected a search string; a mapping is not a filter — pass explicit keywords "
-        'instead, e.g. status=["todo"], assignee_agent_id=..., parent_id=..., identifier=...',
-    )
+    if isinstance(q, Mapping):
+        mapping = _filters_from_mapping(q)
+        q = mapping.get("q")
+        status = status if status is not None else _status_values(mapping.get("status"))
+        assignee_agent_id = (
+            assignee_agent_id if assignee_agent_id is not None else mapping.get("assignee_agent_id")
+        )
+        project_id = project_id if project_id is not None else mapping.get("project_id")
+        parent_id = parent_id if parent_id is not None else mapping.get("parent_id")
+        identifier = identifier if identifier is not None else mapping.get("identifier")
+    elif q is not None and not isinstance(q, str):
+        raise FilterError(
+            parameter="q",
+            received=type(q).__name__,
+            hint=(
+                "expected a search string or a filter mapping — pass explicit keywords "
+                'instead, e.g. {"parentId": ...}, status=["todo"], assignee_agent_id=...'
+            ),
+        )
+
+    q = _require_text("q", q, "expected a search string")
     statuses = _require_status_list(status)
-    assignee_agent_id = _require_text(
-        "assignee_agent_id", assignee_agent_id, "expected an agent UUID string"
-    )
-    project_id = _require_text("project_id", project_id, "expected a project UUID string")
-    parent_id = _require_text(
+    assignee_agent_id = _normalize_assignee("assignee_agent_id", assignee_agent_id)
+    project_id = _require_uuid("project_id", project_id, "expected a project UUID string")
+    parent_id = _require_uuid(
         "parent_id",
         parent_id,
         "expected a parent issue UUID string (note: the server parameter is `parentId`; "
-        "`parentIssueId` is silently ignored and yields an unfiltered page)",
+        '`parentIssueId` is silently ignored, and an issue identifier like "NFM-5324" '
+        "is not a parent id)",
     )
     identifier = _require_text(
         "identifier", identifier, 'expected an issue identifier string such as "NFM-3880"'
@@ -626,6 +809,12 @@ def lookup_issues(
         return page
 
     rows, pages, truncated = page
-    rows = _verified(rows, status=statuses, parent_id=parent_id, identifier=identifier)
+    rows = _verified(
+        rows,
+        status=statuses,
+        parent_id=parent_id,
+        identifier=identifier,
+        assignee_agent_id=assignee_agent_id,
+        project_id=project_id,
+    )
     return Ok(issues=rows, pages_consumed=pages, truncated=truncated)
-
