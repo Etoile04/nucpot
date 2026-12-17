@@ -2,9 +2,14 @@
 
 /* Design tokens for blog */
 :root {
-  --blog-max-width: 800px;
+  /* Container caps (NFM-6192 adaptive width model):
+   *  - --blog-max-width: single-column shell = 720px reading measure + 2×24px gutters
+   *  - --blog-article-max: fluid article column ceiling on wide (≥1360px) screens
+   */
+  --blog-max-width: 768px;
   --blog-content-width: 720px;
   --blog-sidebar-width: 280px;
+  --blog-article-max: 840px;
   --blog-font-size-base: 1rem;
   --blog-line-height: 1.75;
   --blog-spacing-unit: 0.25rem;
@@ -20,7 +25,9 @@
   --blog-text-4xl: 2.5rem;
 
   /* Heading hierarchy */
-  --blog-h1-size: var(--blog-text-4xl);
+  /* H1 scales fluidly so long CJK titles wrap sensibly on small viewports
+   * instead of forcing 2.5rem glyphs into a 390px column. */
+  --blog-h1-size: clamp(1.75rem, 1.25rem + 2.5vw, var(--blog-text-4xl));
   --blog-h2-size: var(--blog-text-3xl);
   --blog-h3-size: var(--blog-text-2xl);
   --blog-h4-size: var(--blog-text-xl);
@@ -42,7 +49,10 @@
   border: 1px solid #374151;
   border-radius: 8px;
   background: #1f2937;
-  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
 }
 
 .blog-card:hover {
@@ -276,9 +286,14 @@
   gap: var(--blog-spacing-xl);
 }
 
-@media (min-width: 1024px) {
+/* The TOC joins as a side column only when there is room for the article to
+ * keep at least its 720px reading measure next to it:
+ * 280 rail + 48 gutters + 32 gap + 280 TOC + 720 article = 1360px.
+ * Below that it stacks under the article (the old 1024px threshold starved
+ * the article column down to ~384–440px — NFM-6192). */
+@media (min-width: 1360px) {
   .blog-detail-layout {
-    grid-template-columns: 1fr var(--blog-sidebar-width);
+    grid-template-columns: minmax(0, 1fr) var(--blog-sidebar-width);
     gap: var(--blog-spacing-2xl);
   }
 }
@@ -288,7 +303,7 @@
   position: relative;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1360px) {
   .blog-toc {
     position: sticky;
     top: 2rem;
@@ -402,8 +417,8 @@
 }
 
 .code-block-pre code {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
-    "Liberation Mono", monospace;
+  font-family:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   font-size: var(--blog-text-sm);
   line-height: 1.6;
   color: #d4d4d4;
@@ -455,8 +470,8 @@
 
 /* Inline code styling */
 .inline-code {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
-    "Liberation Mono", monospace;
+  font-family:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 0.875em;
   padding: 0.125em 0.375em;
   background: #374151;
@@ -558,10 +573,35 @@
   border-left-color: #60a5fa;
 }
 
-/* Adjust main content for sidebar on desktop */
+/* ---------------------------------------------------------------------------
+ * Rail offset + adaptive content width (NFM-6192).
+ *
+ * At ≥1024px the article rail (.blog-sidebar, position: fixed) occupies the
+ * left 280px. The offset moves to the .blog-page-mount wrapper instead of a
+ * hard `margin-left` on .blog-container: fixed positioning is
+ * viewport-relative, so the padding does not displace the rail, while the
+ * container keeps `margin: 0 auto` and CENTRES itself in the space beside
+ * the rail. (The old margin-left pinned the container flush against the
+ * rail and dumped all remaining viewport width on the right.)
+ * --------------------------------------------------------------------------- */
 @media (min-width: 1024px) {
-  .blog-container {
-    margin-left: var(--blog-sidebar-width);
+  .blog-page-mount {
+    padding-left: var(--blog-sidebar-width);
+  }
+}
+
+/* Wide screens: the detail page grows — article column up to
+ * --blog-article-max beside the sticky TOC, whole composition centred.
+ * 1200px = 840 article + 32 gap + 280 TOC + 48 container gutters. */
+@media (min-width: 1360px) {
+  .blog-container--detail {
+    max-width: calc(
+      var(--blog-article-max) + var(--blog-sidebar-width) + var(--blog-spacing-2xl) + 3rem
+    );
+  }
+
+  .blog-article {
+    max-width: var(--blog-article-max);
   }
 }
 
@@ -631,11 +671,13 @@ body:has(.blog-page-mount) main {
 }
 
 /* Blog prose - improved typography */
+/* NFM-6192: no max-width here — .blog-article owns the reading measure, and
+ * the prose fills its column (a duplicate 720px cap fought the fluid
+ * article width on wide screens). */
 .blog-prose {
   font-size: var(--blog-text-base);
   line-height: var(--blog-line-height);
   color: #f9fafb;
-  max-width: var(--blog-content-width);
 }
 
 /* Heading hierarchy with semantic spacing */
@@ -715,8 +757,8 @@ body:has(.blog-page-mount) main {
 }
 
 .blog-prose code {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
-    "Liberation Mono", monospace;
+  font-family:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 0.875em;
   padding: 0.125em 0.375em;
   background: #374151;

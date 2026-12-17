@@ -99,7 +99,8 @@ export default async function BlogDetailPage({ params }: BlogDetailPageProps) {
   return (
     <>
       <BlogSidebar posts={posts} />
-      <main className="blog-container">
+      {/* --detail modifier: NFM-6192 wide-screen adaptive width (article + TOC cap) */}
+      <main className="blog-container blog-container--detail">
         <BlogBreadcrumb />
         <div className="blog-detail-layout">
           <article className="blog-article">
