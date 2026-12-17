@@ -49,11 +49,20 @@ AGENTS=(
 
 ts() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
 
+# stat dialect probe: GNU accepts `-c` (linux CI, batch1-ci ubuntu-latest);
+# BSD lacks `-c` (macOS host). GNU `-f` does NOT error — it prints a full
+# filesystem report and exits 0, so a `||` fallback chain cannot work.
+if stat -c %s / >/dev/null 2>&1; then
+  ST_SIZE=(-c %s); ST_MTIME=(-c %Y)
+else
+  ST_SIZE=(-f %z); ST_MTIME=(-f %m)
+fi
+
 mkdir -p "$STATE_DIR" "$HOME/Library/Logs" || exit 0
 touch "$LOG" || exit 0
 
 # Trim log beyond ~512KB (keep last 400 lines).
-if (( $(stat -f %z "$LOG") > 524288 )); then
+if (( $(stat "${ST_SIZE[@]}" "$LOG") > 524288 )); then
   tail -n 400 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 fi
 
@@ -69,7 +78,7 @@ for entry in "${AGENTS[@]}"; do
   fi
 
   age=-1
-  [[ -f "$log_path" ]] && age=$(( $(date +%s) - $(stat -f %m "$log_path") ))
+  [[ -f "$log_path" ]] && age=$(( $(date +%s) - $(stat "${ST_MTIME[@]}" "$log_path") ))
   if (( age < 0 || age > max_age )); then
     now=$(date +%s)
     last=0
