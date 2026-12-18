@@ -19,25 +19,29 @@ describe("KgLegend", () => {
   it("maps colors to design token CSS variables", () => {
     const { container } = render(<KgLegend />)
 
-    const swatches = container.querySelectorAll("[data-testid='legend-swatch']")
+    const swatches = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-testid='legend-swatch']"),
+    )
     expect(swatches).toHaveLength(4)
 
-    // material → --graph-node-material (#34d399)
-    expect(swatches[0]).toHaveStyle({
-      backgroundColor: "var(--graph-node-material)",
-    })
+    // Assert the inline declarations, not getComputedStyle: jsdom >=31
+    // resolves var() against undefined custom properties to `rgba(0, 0, 0, 0)`
+    // in computed style, so `toHaveStyle` no longer sees the token. The
+    // component contract is *which* design token each swatch references;
+    // resolution to a concrete colour happens in the browser's stylesheet.
+    expect(swatches[0]?.style.getPropertyValue("background-color")).toBe(
+      "var(--graph-node-material)",
+    )
     // property → --graph-node-property (#fbbf24)
-    expect(swatches[1]).toHaveStyle({
-      backgroundColor: "var(--graph-node-property)",
-    })
+    expect(swatches[1]?.style.getPropertyValue("background-color")).toBe(
+      "var(--graph-node-property)",
+    )
     // entity → --graph-node-entity (#a78bfa)
-    expect(swatches[2]).toHaveStyle({
-      backgroundColor: "var(--graph-node-entity)",
-    })
+    expect(swatches[2]?.style.getPropertyValue("background-color")).toBe("var(--graph-node-entity)")
     // default → --graph-node-default (#60a5fa)
-    expect(swatches[3]).toHaveStyle({
-      backgroundColor: "var(--graph-node-default)",
-    })
+    expect(swatches[3]?.style.getPropertyValue("background-color")).toBe(
+      "var(--graph-node-default)",
+    )
   })
 
   it("has accessible role as complementary landmark", () => {

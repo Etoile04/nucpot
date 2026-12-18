@@ -20,13 +20,17 @@ import "@testing-library/jest-dom/vitest"
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 /**
- * AntD v5 components that observe the viewport (Descriptions responsive
- * column, Grid Row/Col) call window.matchMedia during render. jsdom does not
- * implement matchMedia, so a missing mock throws inside rc-util's
- * useLayoutEffect and aborts the render. Provide a noop polyfill so those
- * components mount in tests.
+ * Deterministic matchMedia for jsdom. jsdom <31 did not implement
+ * matchMedia at all; jsdom >=31 ships a native one that evaluates against
+ * its default 1024px viewport, which silently flips every responsive
+ * component (antd `responsive: ["md"]` columns, Grid, useIsBelowMd) to
+ * the desktop topology and breaks the mobile single-mount invariants the
+ * suite was authored against (NFM-4262 D2). Force the historical
+ * `matches: false` polyfill unconditionally so the test topology stays
+ * mobile regardless of the jsdom version. Tests that need specific
+ * breakpoint behaviour spy/override window.matchMedia locally.
  */
-if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
+if (typeof window !== "undefined") {
   window.matchMedia = (query: string): MediaQueryList => ({
     matches: false,
     media: query,
