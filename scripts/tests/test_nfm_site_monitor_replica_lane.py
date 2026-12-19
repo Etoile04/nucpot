@@ -196,6 +196,67 @@ def test_perm_denied_registration_is_unknown_fail_open(env, mock_site):
     assert "WARN" not in log_text(env)
 
 
+# --------------------------------------------- F-A inconclusive shapes (NFM-5969)
+
+
+def _battery_no_unit_lines():
+    """A degraded unit query: ssh rc=0 but NO UNIT lines at all (the F-A
+    scenario) — registration evidence still present and fresh."""
+    return (
+        "LOGSTART\n" + "\n".join(reg_log_lines(60)) + "\nLOGEND\n"
+        + "FWDHTTP 200 0.004\n"
+    )
+
+
+def _fa_reg_token(replica_line: str) -> str:
+    return replica_line.split("reg=")[1].split(" ")[0] if "reg=" in replica_line else ""
+
+
+@pytest.mark.parametrize("active", ["activating", "reloading", "failed", "garbled"])
+def test_non_active_non_inactive_activestate_is_unknown_not_dark(env, mock_site, active):
+    """F-A (NFM-5969): only a definite active|inactive ActiveState classifies
+    the unit path — any other value (ssh rc=0 but a degraded unit query,
+    transient state, or garbled payload) is inconclusive and fails open to
+    unknown, never dark: no WARN entry, dark streak frozen at 0. Definite
+    inactive stays dark (pinned by test_replica_dark_warns_no_page)."""
+    _origin_green(env, mock_site)
+    _set_battery(env, rep_load="loaded", rep_active=active,
+                 fwd_load="loaded", fwd_active="active",
+                 log_lines=reg_log_lines(60), fwd_http="200 0.004")
+    _green_probe(env)
+
+    r = run_script(env)
+    assert r.returncode == 0
+    line = _replica_lines(env)[-1]
+    assert "verdict=unknown" in line
+    assert "unit=%s" % active in line
+    assert _fa_reg_token(line).isdigit(), "fresh registration evidence present"
+    assert "WARN" not in log_text(env)
+    assert _replica_state(env)["dark_streak"] == "0"
+
+
+def test_missing_unit_lines_fresh_reg_is_unknown_not_dark(env, mock_site):
+    """F-A (NFM-5969): ssh rc=0 with a wholly missing UNIT section (degraded
+    remote query) must stay unknown even with FRESH registration evidence —
+    the pre-fix shape read the rep_active=unknown sentinel through the
+    `!= active` branch as dark (WARN noise + streak growth) with everything
+    else green."""
+    _origin_green(env, mock_site)
+    env["NFM_REPLICA_SSH"] = write_replica_stub_ssh(
+        Path(env["NFM_MONITOR_LOG"]).parent, _battery_no_unit_lines()
+    )
+    _green_probe(env)
+
+    r = run_script(env)
+    assert r.returncode == 0
+    line = _replica_lines(env)[-1]
+    assert "verdict=unknown" in line
+    assert "unit=unknown" in line and "load=unknown/unknown" in line
+    assert _fa_reg_token(line).isdigit(), "fresh registration evidence present"
+    assert "WARN" not in log_text(env)
+    assert _replica_state(env)["dark_streak"] == "0"
+
+
 # ------------------------------------------------------------- WARN lane entry
 
 
