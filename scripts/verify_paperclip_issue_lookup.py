@@ -25,18 +25,26 @@ halves were breakable from ordinary call sites.
 
 | #  | Setup                                | Expected                              |
 |----|--------------------------------------|---------------------------------------|
-| 7  | lookup_issues({'parentId': uuid})    | FilterError raised, zero HTTP calls   |
+| 7  | lookup_issues({'parentId': uuid})    | Ok, every row is a true child (NFM-6158) |
 | 8  | lookup_issues(status="done")         | FilterError raised, zero HTTP calls   |
 | 9  | lookup_issues(status=["done"])       | Ok, non-empty, every row status=done  |
 | 10 | lookup_issues(parent_id=<uuid>)      | Ok, every row parentId == that uuid   |
 | 11 | lookup_issues(identifier="NFM-3880") | Ok, exactly that identifier           |
 | 12 | lookup_issues(bogus_filter=...)      | TypeError, zero HTTP calls            |
+| 13 | lookup_issues({'bogusFilter': ...})  | FilterError raised, zero HTTP calls   |
+| 14 | assignee_agent_id="None"             | Ok, every row unassigned (NFM-6158)   |
+| 15 | parent_id="NFM-3880" (not a UUID)    | FilterError raised, zero HTTP calls   |
 
 Case 7 is the *non-empty* silent failure: a dict lands on the `q` positional and
 degrades into a relevance-ranked fuzzy search that returns real, plausible,
-entirely unrelated issues. Case 8 is the *empty* silent failure: `",".join("done")`
-is `"d,o,n,e"`, a garbage filter matching nothing — indistinguishable from the
-genuine empty result the module's contract promises it can only ever mean.
+entirely unrelated issues. NFM-4538 answered it with a hard reject; NFM-6158
+amended that to *interpret* the mapping — the shape is what callers naturally
+write, and it produced this incident twice — so case 7 now asserts the mapping
+returns only true children. Case 8 is the *empty* silent failure:
+`",".join("done")` is `"d,o,n,e"`, a garbage filter matching nothing —
+indistinguishable from the genuine empty result the module's contract promises
+it can only ever mean. That shape stays rejected: a bare string via the kwarg
+has no single meaning to interpret.
 """
 
 # ruff: noqa: B904
@@ -230,27 +238,30 @@ def case_6_live_blocked_issue() -> str:
     return f"{ident} (discovered) reports {len(blockers)} blocker(s): {blockers}"
 
 
-
 def case_7_dict_q() -> str:
-    """A dict-shaped filter call must raise, not fuzzy-search (NFM-4538 D1).
+    """The mapping form returns only true children (NFM-4538 D1, amended NFM-6158).
 
-    Before the fix this returned ``Ok`` with 12 real, plausible, entirely
-    unrelated issues — the caller has no way to tell them from true children.
+    Before NFM-4538 this returned ``Ok`` with 12 real, plausible, entirely
+    unrelated issues — the dict shredded onto the ``q`` positional and
+    fuzzy-searched. NFM-4538 rejected the shape outright; NFM-6158 interprets
+    it instead, because it is what callers naturally write and it produced the
+    incident twice. The rows must be exactly the parent's children, verified
+    client-side — a superset here means the trap is back.
     """
-    with Guard() as spy:
-        try:
-            result = plu.lookup_issues({"parentId": PARENT_UUID})
-        except plu.FilterError as err:
-            if spy.calls:
-                raise AssertionError(f"{len(spy.calls)} HTTP call(s) attempted before the guard")
-            if "parent_id" not in str(err):
-                raise AssertionError(f"error does not name the correct keyword: {err}")
-            return f"FilterError raised pre-flight, 0 HTTP calls — {err}"
-        rows = len(result.issues) if isinstance(result, plu.Ok) else "?"
+    result = plu.lookup_issues({"parentId": PARENT_UUID})
+    if not isinstance(result, plu.Ok):
+        raise AssertionError(f"expected Ok, got {result!r}")
+    wrong = [i.get("identifier") for i in result.issues if i.get("parentId") != PARENT_UUID]
+    if wrong:
         raise AssertionError(
-            f"dict silently accepted as fuzzy-search text, got {type(result).__name__} "
-            f"with {rows} unrelated rows"
+            f"{len(wrong)} row(s) are not children of {PARENT_IDENTIFIER}: {wrong[:5]}"
         )
+    if len(result.issues) < PARENT_MIN_CHILDREN:
+        raise AssertionError(
+            f"expected >= {PARENT_MIN_CHILDREN} children of {PARENT_IDENTIFIER}, "
+            f"got {len(result.issues)}"
+        )
+    return f"Ok({len(result.issues)} rows, every parentId == {PARENT_IDENTIFIER})"
 
 
 def case_8_str_status() -> str:
@@ -343,6 +354,65 @@ def case_12_unknown_filter() -> str:
         )
 
 
+def case_13_mapping_unknown_key() -> str:
+    """An unknown key inside a filter mapping must raise, not degrade (NFM-6158).
+
+    The mapping form is first-class now, so its loudness matters more: an
+    unknown key is exactly the wrong-name trap (``parentIssueId``) in a new
+    costume, and the server would silently drop it into an unfiltered page.
+    """
+    with Guard() as spy:
+        try:
+            result = plu.lookup_issues({"parentIssueId": PARENT_UUID})
+        except plu.FilterError as err:
+            if spy.calls:
+                raise AssertionError(f"{len(spy.calls)} HTTP call(s) attempted before the guard")
+            if "parentIssueId" not in str(err):
+                raise AssertionError(f"error does not name the offending key: {err}")
+            return f"FilterError raised pre-flight, 0 HTTP calls — {err}"
+        raise AssertionError(
+            f"unknown mapping key silently accepted, got {type(result).__name__} "
+            "(server drops unknown params and returns an UNFILTERED page)"
+        )
+
+
+def case_14_assignee_sentinel() -> str:
+    """The null-sentinel family means unassigned, normalised before sending (NFM-6158).
+
+    Raw non-canonical shapes were observed to reach the server and come back as
+    HTTP 500 on 2026-12-08. ``"None"`` must be normalised to the canonical
+    ``"null"`` and the returned rows must all be genuinely unassigned.
+    """
+    result = plu.lookup_issues(assignee_agent_id="None")
+    if not isinstance(result, plu.Ok):
+        raise AssertionError(f"expected Ok, got {result!r}")
+    assigned = [i.get("identifier") for i in result.issues if i.get("assigneeAgentId") is not None]
+    if assigned:
+        raise AssertionError(
+            f"{len(assigned)} row(s) carry an assignee despite the null filter: {assigned[:5]}"
+        )
+    return f"Ok({len(result.issues)} rows, every assigneeAgentId is null)"
+
+
+def case_15_malformed_uuid_filter() -> str:
+    """A non-UUID value for a UUID filter must raise pre-flight (NFM-6158).
+
+    ``"NFM-3880"`` is the plausible caller mistake: an identifier passed where
+    the server wants a UUID. Sending it was observed to yield either a silently
+    unfiltered page or a 422/500; the helper now refuses before any socket.
+    """
+    with Guard() as spy:
+        try:
+            result = plu.lookup_issues(parent_id=PARENT_IDENTIFIER)
+        except plu.FilterError as err:
+            if spy.calls:
+                raise AssertionError(f"{len(spy.calls)} HTTP call(s) attempted before the guard")
+            if "UUID" not in str(err):
+                raise AssertionError(f"error does not say a UUID was expected: {err}")
+            return f"FilterError raised pre-flight, 0 HTTP calls — {err}"
+        raise AssertionError(f"non-UUID parent_id silently accepted, got {type(result).__name__}")
+
+
 CASES = [
     ("1", "missing PAPERCLIP_API_KEY -> AuthError, no HTTP", case_1_missing_key),
     ("2", "non-company-scoped BASE_URL -> WrongPathError, no HTTP", case_2_wrong_path),
@@ -358,12 +428,27 @@ CASES = [
         "a discovered blocked issue reports its blockers (trap-3)",
         case_6_live_blocked_issue,
     ),
-    ("7", "dict as positional q -> FilterError, no HTTP (NFM-4538 D1)", case_7_dict_q),
+    (
+        "7",
+        "dict {'parentId': ...} -> Ok, every row a true child (NFM-6158)",
+        case_7_dict_q,
+    ),
     ("8", 'status="done" -> FilterError, no HTTP (NFM-4538 D2)', case_8_str_status),
     ("9", 'status=["done"] -> Ok, every row done (no over-correction)', case_9_list_status),
     ("10", f"parent_id={PARENT_IDENTIFIER} -> Ok, every row is a child", case_10_parent_id),
     ("11", f"identifier={PARENT_IDENTIFIER} -> Ok, exactly that row", case_11_identifier),
     ("12", "unknown filter kwarg -> TypeError, no HTTP (NFM-4538 D3)", case_12_unknown_filter),
+    ("13", "mapping unknown key -> FilterError, no HTTP (NFM-6158)", case_13_mapping_unknown_key),
+    (
+        "14",
+        'assignee_agent_id="None" -> Ok, every row unassigned (NFM-6158)',
+        case_14_assignee_sentinel,
+    ),
+    (
+        "15",
+        f"parent_id={PARENT_IDENTIFIER!r} (not a UUID) -> FilterError, no HTTP (NFM-6158)",
+        case_15_malformed_uuid_filter,
+    ),
 ]
 
 
