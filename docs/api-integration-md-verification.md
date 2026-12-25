@@ -329,6 +329,69 @@ results.forEach(result => {
 })
 ```
 
+### 9. Get Composite Job Results
+
+Retrieve a job's details together with all associated results in a single call.
+
+**Endpoint**: `GET /api/v1/md-verification/jobs/{job_id}/results`
+
+**Response**:
+
+```typescript
+interface CompositeJobResultsResponse {
+  job: MDVerificationJobResponse                         // Job details
+  simulation_result: MDSimulationResultResponse | null   // null when no simulation results exist
+  defect_results: DefectAnalysisResultResponse[]         // Empty when no defect results exist
+  fitting_results: PotentialFittingResultResponse[]      // Empty when no fitting results exist
+}
+```
+
+Returns `404` if the job does not exist.
+
+**Example**:
+
+```typescript
+// No client helper yet — call the endpoint directly
+const response = await fetch(
+  `${API_BASE}/api/v1/md-verification/jobs/job-abc-123/results`,
+  { headers }
+)
+
+const results = await response.json()
+
+console.log(`Job status: ${results.job.status}`)
+console.log(`Defects found: ${results.defect_results.length}`)
+console.log(`Fitting results: ${results.fitting_results.length}`)
+```
+
+### 10. Health Check
+
+Check the availability of the MD verification module. This endpoint does not require authentication.
+
+**Endpoint**: `GET /api/v1/md-verification/health`
+
+**Response**:
+
+```typescript
+interface MDVerificationHealthResponse {
+  status: string             // "healthy"
+  module: string             // "md-verification"
+  celery_available: string   // "true" or "false"
+  version: string            // Module version (e.g., "1.0.0")
+  timestamp: string          // ISO 8601 UTC timestamp
+}
+```
+
+**Example**:
+
+```typescript
+const response = await fetch(`${API_BASE}/api/v1/md-verification/health`)
+const health = await response.json()
+
+console.log(`MD verification module: ${health.status}`)
+console.log(`Celery available: ${health.celery_available}`)
+```
+
 ## Error Handling
 
 All API functions throw `Error` on failure. Implement proper error handling:
