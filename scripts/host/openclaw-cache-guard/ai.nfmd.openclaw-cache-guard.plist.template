@@ -8,11 +8,16 @@
 
      Daily beat at 04:50, deliberately offset from the g2 docker cleanup
      (com.nfm.g2.cleanup-daily at 04:20) so the two prune passes never stack
-     on the same disk-timeout window. RunAtLoad stays FALSE and KeepAlive is
+     on the same disk-timeout window. NFM-6259 adds a 2-hourly StartInterval
+     alongside it: the JIT-dylib class (6h TTL) only bounds the spill pool
+     (~0.55GiB/h worst case) if trims also happen intra-day — a daily-only
+     beat would let up to a full day of spill accrue between floors. Both
+     triggers coexist; the interval fires are the same inert-until-4:50
+     economics at smaller mass. RunAtLoad stays FALSE and KeepAlive is
      absent, per the house "install must not prune" rule: installing the
-     agent must never itself delete anything; the only prune path is the
-     calendar beat. The guard's dry-run is the default; the apply flag is
-     passed explicitly here. -->
+     agent must never itself delete anything; the only prune paths are the
+     calendar and interval beats. The guard's dry-run is the default; the
+     apply flag is passed explicitly here. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
@@ -35,6 +40,9 @@
         <key>Minute</key>
         <integer>50</integer>
     </dict>
+
+    <key>StartInterval</key>
+    <integer>7200</integer>
 
     <key>StandardOutPath</key>
     <string>__HOME__/Library/Logs/nfmd-openclaw-cache-guard.log</string>

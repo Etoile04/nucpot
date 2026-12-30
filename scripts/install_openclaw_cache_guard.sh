@@ -46,5 +46,5 @@ launchctl bootout "gui/$(id -u)/ai.nfmd.openclaw-cache-guard" 2>/dev/null || tru
 launchctl bootstrap "gui/$(id -u)" "$PLIST_DEST"
 
 echo "installed: $GUARD_DEST_DIR/openclaw_cache_guard.sh"
-echo "plist:     $PLIST_DEST (RunAtLoad=false — install is inert; first prune at 04:50)"
+echo "plist:     $PLIST_DEST (RunAtLoad=false — install is inert; first prune at the next beat: 04:50 calendar or 2h interval)"
 echo "verify:    launchctl print gui/$(id -u)/ai.nfmd.openclaw-cache-guard"

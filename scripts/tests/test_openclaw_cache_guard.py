@@ -97,6 +97,10 @@ def test_plist_template_rendered_parses_and_never_prunes_on_load():
     assert "--apply" in args, "installed agent must run with --apply (dry-run default would make the beat a no-op)"
     assert str(plist["StartCalendarInterval"]["Hour"]) in ("4",)
     assert str(plist["StartCalendarInterval"]["Minute"]) in ("50",)
+    # NFM-6259: the 6h dylib TTL only bounds the JIT-spill pool if trims also
+    # happen intra-day — a burst writes ~0.55GiB/h, so a daily-only beat lets
+    # ~a full day of spill accrue before the floor ever sees it.
+    assert plist.get("StartInterval") == 7200, "2h interval beat missing (dylib TTL needs intra-day trims)"
 
 
 # ---- harness ----------------------------------------------------------------------
@@ -179,6 +183,15 @@ def _make_tree(base: Path) -> Path:
     _touch(logs / "gateway.err.log", age_s=30 * DAY, size=1_000)
     _touch(logs / "gateway.fresh.log", age_s=DAY, size=200_000)
 
+    # JIT-shader dylibs (NFM-6256 spill class, NFM-6259): the real spill is
+    # DOT-PREFIXED (.fafdf…-00000000.dylib) — a plain `*.dylib` glob never
+    # sees it, so the stale fixture encodes that gotcha. Nested dylibs live
+    # under a managed cache dir and stay out of the class's top-level scope.
+    _touch(root / "tmp/.fafdf1234-00000000.dylib", age_s=8 * HOUR, size=800_000)
+    _touch(root / "tmp/fresh-jit.dylib", age_s=1 * HOUR, size=800_000)
+    _touch(root / "tmp/node-compile-cache/nested-jit.dylib", age_s=20 * HOUR, size=800_000)
+    _touch(root / "tmp/not-a-dylib.txt", age_s=20 * HOUR, size=64)
+
     # generation dirs: plugin captures, npm generation projects, docker updates
     _mkdir(root / "tmp/plugin-captures/OLDUUID", age_s=20 * DAY)
     _mkdir(root / "tmp/plugin-captures/FRESHUUID", age_s=DAY)
@@ -195,12 +208,29 @@ def _make_tree(base: Path) -> Path:
     return root
 
 
-def _run(root: Path, *extra: str) -> subprocess.CompletedProcess:
+def _stub_lsof(root: Path, open_paths: tuple[str, ...] = ()) -> Path:
+    """A stub `lsof` emitting `n<path>` records — keeps the guard's
+    open-handle exclusion hermetic (no process scan of the test host). The
+    guard is pointed at it via OCGUARD_LSOF_BIN: the runner clamps PATH for
+    child processes, so PATH-shimming is not a reliable stub mechanism."""
+    stub = root.parent / ".ocguard-lsof-stub"
+    body = "#!/bin/sh\n" + "".join(f"printf '%s\\n' '{p}'\n" for p in open_paths)
+    stub.write_text(body)
+    stub.chmod(0o755)
+    return stub
+
+
+def _run(root: Path, *extra: str, lsof_paths: tuple[str, ...] = ()) -> subprocess.CompletedProcess:
+    stub = _stub_lsof(root, lsof_paths)
     return subprocess.run(
         ["/bin/bash", str(GUARD), "--root", str(root), "--now", str(NOW), *extra],
         capture_output=True,
         text=True,
-        env={**os.environ, "OCGUARD_TEST_ROOT_OK": "1"},
+        env={
+            **os.environ,
+            "OCGUARD_TEST_ROOT_OK": "1",
+            "OCGUARD_LSOF_BIN": str(stub),
+        },
     )
 
 
@@ -349,6 +379,56 @@ def test_versioned_backups_age_gated(tmp_path: Path):
     assert cp.returncode == 0, _out(cp)
     assert not (root / "backups/openclaw-honcho-1.3.2-bak").exists()
     assert (root / "backups/openclaw-honcho-1.4.0-bak").exists()
+
+
+# ---- JIT-shader dylibs (NFM-6256 spill class, NFM-6259) ----------------------------
+
+
+def test_jit_dylibs_top_level_age_gated(tmp_path: Path):
+    root = _make_tree(tmp_path)
+    cp = _run(root, "--apply")
+    assert cp.returncode == 0, _out(cp)
+    # stale DOT-PREFIXED spill file pruned (the real class — plain `*.dylib`
+    # globs never match leading-dot names)
+    assert not (root / "tmp/.fafdf1234-00000000.dylib").exists()
+    # under the 6h floor → kept
+    assert (root / "tmp/fresh-jit.dylib").exists()
+    # top-level scope only: nested cache dir keeps its dylib
+    assert (root / "tmp/node-compile-cache/nested-jit.dylib").exists()
+    # suffix scope only: non-dylib tmp residue untouched by this class
+    assert (root / "tmp/not-a-dylib.txt").exists()
+    assert "jit-dylib" in _out(cp), "prune lines must name the class"
+
+
+def test_jit_dylibs_lsof_open_handle_excluded(tmp_path: Path):
+    root = _make_tree(tmp_path)
+    # a second stale dylib that NO process holds open — must still be pruned
+    orphan = _touch(root / "tmp/.orphaned-abcdef-00000000.dylib", age_s=8 * HOUR, size=800_000)
+    mapped = str(root / "tmp/.fafdf1234-00000000.dylib")
+    cp = _run(root, "--apply", lsof_paths=(f"n{mapped}",))
+    assert cp.returncode == 0, _out(cp)
+    assert (root / "tmp/.fafdf1234-00000000.dylib").exists(), "lsof-mapped dylib was deleted"
+    assert not orphan.exists(), "unmapped stale dylib must still be pruned"
+
+
+def test_jit_dylib_age_floor_flag_override(tmp_path: Path):
+    root = _make_tree(tmp_path)
+    cp = _run(root, "--apply", "--dylib-age-min", "30")
+    assert cp.returncode == 0, _out(cp)
+    # 1h-old dylib is over the tightened floor → pruned
+    assert not (root / "tmp/fresh-jit.dylib").exists()
+    # nested dylib is still out of scope regardless of floor
+    assert (root / "tmp/node-compile-cache/nested-jit.dylib").exists()
+
+
+def test_jit_dylibs_dry_run_plans_but_keeps(tmp_path: Path):
+    root = _make_tree(tmp_path)
+    before = sorted(str(p) for p in root.rglob("*"))
+    cp = _run(root)
+    assert cp.returncode == 0, _out(cp)
+    assert "jit-dylib: would rm" in _out(cp), "dry-run must narrate the dylib plan"
+    after = sorted(str(p) for p in root.rglob("*"))
+    assert before == after, "dry-run must not mutate the tree"
 
 
 # ---- hard never -------------------------------------------------------------------
