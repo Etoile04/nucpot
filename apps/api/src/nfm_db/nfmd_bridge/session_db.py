@@ -41,7 +41,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from nfmd_check.db import IS_NULL, DbError
+# nfmd_check 装有(部署期宿主依赖)时用它的定义;CI 未装时用本地等价物——
+# 两处值必须一致:IS_NULL=object() 哨兵、DbError=RuntimeError 子类(nfmd_check.db)。
+try:
+    from nfmd_check.db import IS_NULL, DbError
+except ImportError:  # pragma: no cover - CI 不装 nfmd_check
+    IS_NULL = object()
+
+    class DbError(RuntimeError):
+        """数据库访问失败(网络/HTTP/约束冲突)。"""
 from sqlalchemy import (
     ARRAY,
     Text,
