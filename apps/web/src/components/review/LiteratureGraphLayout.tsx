@@ -55,6 +55,8 @@ export interface LiteratureGraphLayoutProps {
   readonly onSwitchToReviewView?: () => void
   /** Imperative back navigation (route page owns the router). */
   readonly onBack?: () => void
+  /** #453 嵌入样机：标题栏右侧的额外入口（文献详情页的「标注与校对」）。不传＝没有。 */
+  readonly headerExtra?: React.ReactNode
   /** Render a stripped-down drawer instead of the full Layout A drawer
    *  when the row data is missing property_measurement context (i.e.
    *  the row is sourced from extraction_results rather than
@@ -193,6 +195,7 @@ export function LiteratureGraphLayout({
   onOpenReviewDrawer,
   onSwitchToReviewView,
   onBack,
+  headerExtra,
 }: LiteratureGraphLayoutProps): ReactNode {
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null)
 
@@ -305,9 +308,12 @@ export function LiteratureGraphLayout({
             {literatureId.slice(0, 8)}
           </Text>
         </div>
-        {onSwitchToReviewView && (
-          <Button onClick={onSwitchToReviewView}>切到校对视图</Button>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {headerExtra}
+          {onSwitchToReviewView && (
+            <Button onClick={onSwitchToReviewView}>切到校对视图</Button>
+          )}
+        </div>
       </div>
 
       <div
