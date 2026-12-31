@@ -248,6 +248,22 @@ ignore_missing_imports = true
 module = "cachetools.*"
 ignore_missing_imports = true
 
+# nfmd-check annotate embed (#453 delivery, 2026-12-31): prototype-grade bridge
+# modules mounted under /nfmd. Strict typing deferred to the follow-up embed
+# delivery tickets (dual-account review workflow / editor gate / key sourcing).
+# nfmd_check.* is the host-side dependency — resolved at deploy time, not in CI.
+[[tool.mypy.overrides]]
+module = [
+    "nfm_db.nfmd_bridge",
+    "nfm_db.nfmd_bridge.*",
+    "nfm_db.nfmd_mount",
+]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = "nfmd_check.*"
+ignore_missing_imports = true
+
 # Pre-existing modules with unresolved mypy errors (existed on main before this branch).
 # Strict typing deferred to a dedicated cleanup issue.
 [[tool.mypy.overrides]]
