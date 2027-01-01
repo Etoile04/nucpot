@@ -179,6 +179,19 @@ const nextConfig: NextConfig = {
       },
     ]
 
+    // #453 嵌入样机（一次性补丁）：nfmd-check 整个应用挂在 FastAPI 的 /nfmd 前缀下
+    // （页面、静态资源、接口全在里面）。外壳页 /annotate 用同源 iframe 装
+    // /nfmd/…，所以浏览器看到的所有地址都必须是本站地址——由这里转发到后端。
+    // 与 /api/* 不同，这一条不看 DISABLE_API_REWRITE、也不做回环检测：上游
+    // nginx 只转 /api/*，没人转 /nfmd/*，不转发的话外壳页里的框打不开。
+    // 正式交付两条路选一：保留这一条（多一跳），或在 nginx 加 location /nfmd/。
+    const nfmdRewrites = [
+      {
+        source: "/nfmd/:path*",
+        destination: `${API_SERVER_FALLBACK}/nfmd/:path*`,
+      },
+    ]
+
     // Explicit disable: production deployments with nginx (or another
     // upstream proxy) handling /api/* must set DISABLE_API_REWRITE=true.
     // Without this, the rewrite below would proxy /api/* back through
@@ -186,7 +199,12 @@ const nextConfig: NextConfig = {
     if (DISABLE_API_REWRITE) {
       return {
         ...corpusIndexRewrites,
-        afterFiles: [...LEGACY_ALIAS_REWRITES, ...lightragRewrites, ...apiDocsRewrites],
+        afterFiles: [
+          ...LEGACY_ALIAS_REWRITES,
+          ...lightragRewrites,
+          ...apiDocsRewrites,
+          ...nfmdRewrites,
+        ],
       }
     }
 
@@ -199,13 +217,23 @@ const nextConfig: NextConfig = {
     if (wouldLoop) {
       return {
         ...corpusIndexRewrites,
-        afterFiles: [...LEGACY_ALIAS_REWRITES, ...lightragRewrites, ...apiDocsRewrites],
+        afterFiles: [
+          ...LEGACY_ALIAS_REWRITES,
+          ...lightragRewrites,
+          ...apiDocsRewrites,
+          ...nfmdRewrites,
+        ],
       }
     }
 
     return {
       ...corpusIndexRewrites,
-      afterFiles: [...LEGACY_ALIAS_REWRITES, ...lightragRewrites, ...apiDocsRewrites],
+      afterFiles: [
+        ...LEGACY_ALIAS_REWRITES,
+        ...lightragRewrites,
+        ...apiDocsRewrites,
+        ...nfmdRewrites,
+      ],
       // NFM-3317: the /api/* proxy must be a FALLBACK rewrite, not
       // afterFiles. afterFiles rewrites run BEFORE dynamic routes match, so
       // the catch-all hijacked every dynamic BFF route (/api/potentials/[id],

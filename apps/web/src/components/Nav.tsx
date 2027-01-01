@@ -49,6 +49,10 @@ const MORE_LINKS = [
   { href: '/feedback', label: '反馈' },
 ]
 
+// #453 嵌入样机：标注与校对（/annotate，文献标注内核的网站外壳页）只对有工作人员
+// 角色的账号显示；能不能进某一篇由外壳页「先判后装」问后端，这里只管入口显隐。
+const ANNOTATE_ROLES = ['admin', 'editor', 'reviewer', 'domain_expert']
+
 function isMoreActive(pathname: string): boolean {
   return MORE_LINKS.some((link) => pathname.startsWith(link.href))
 }
@@ -96,6 +100,7 @@ export default function Nav() {
 
   const displayName = user?.username ?? "用户"
   const isAdmin = user?.blog_role === "admin"
+  const canAnnotate = !!user && ANNOTATE_ROLES.includes(user.blog_role ?? '')
 
   // NFM-2417: show warning toast when session is about to expire.
   const { message } = App.useApp()
@@ -147,6 +152,21 @@ export default function Nav() {
               {link.label}
             </Link>
           ))}
+
+          {/* #453 嵌入样机：标注与校对入口（工作人员角色才显示） */}
+          {canAnnotate && (
+            <Link
+              href="/annotate"
+              aria-current={pathname.startsWith('/annotate') ? 'page' : undefined}
+              className={
+                pathname.startsWith('/annotate')
+                  ? 'inline-flex items-center !text-blue-400 py-2'
+                  : 'inline-flex items-center !text-gray-200 hover:!text-blue-400 transition py-2'
+              }
+            >
+              标注与校对
+            </Link>
+          )}
 
           {/* 更多 dropdown — retired first-level destinations (NFM-4990) */}
           <div className="relative" ref={moreDropdownRef}>
@@ -359,6 +379,17 @@ export default function Nav() {
               {link.label}
             </Link>
           ))}
+
+          {/* #453 嵌入样机：标注与校对入口（工作人员角色才显示） */}
+          {canAnnotate && (
+            <Link
+              href="/annotate"
+              onClick={() => setMobileOpen(false)}
+              className={pathname.startsWith('/annotate') ? 'text-blue-400' : 'text-gray-200 hover:text-blue-400 transition'}
+            >
+              标注与校对
+            </Link>
+          )}
 
           {/* Mobile 更多 sub-menu */}
           <button

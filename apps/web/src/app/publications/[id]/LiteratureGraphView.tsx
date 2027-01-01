@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { literatureApi, type LiteratureDetail } from "@/lib/api-client"
 import { LiteratureGraphLayout } from "@/components/review/LiteratureGraphLayout"
+import { AnnotateEntry } from "./AnnotateEntry"
 
 interface LiteratureGraphViewProps {
   readonly literatureId: string
@@ -85,6 +86,8 @@ export default function LiteratureGraphView({
       error={error}
       onBack={handleBack}
       onSwitchToReviewView={handleSwitchToReviewView}
+      // #453 嵌入样机：能进的人才有「标注与校对」入口
+      headerExtra={<AnnotateEntry literatureId={literatureId} />}
     />
   )
 }
