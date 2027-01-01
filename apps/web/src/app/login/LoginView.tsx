@@ -7,6 +7,20 @@ import { useAuth } from "@/components/AuthProvider"
 
 type Tab = "login" | "register"
 
+/**
+ * 登录成功后回到哪一页。中间件把未登录的人送来时带 `redirect=<原路径>`，此前这里
+ * 固定回首页、那个参数被丢掉（#453 嵌入样机补上：标注外壳页会话失效后靠它回来）。
+ * 只接受站内路径——判据与 /admin/login 的 isValidReturnTo 一致，防开放重定向。
+ * 读 window 而不用 useSearchParams：登录页是静态预渲染，用钩子要加 Suspense 边界。
+ */function afterLoginPath(): string {
+  if (typeof window === "undefined") return "/"
+  const value = new URLSearchParams(window.location.search).get("redirect") ?? ""
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/"
+  const colonIdx = value.indexOf(":")
+  if (colonIdx >= 0 && value.indexOf("/") > colonIdx) return "/"
+  return value
+}
+
 export default function LoginView() {
   const router = useRouter()
   const { signIn, signUp } = useAuth()
@@ -33,6 +47,14 @@ export default function LoginView() {
     if (error) {
       setError(error)
     } else {
+      const target = afterLoginPath()
+      if (target !== "/") {
+        // 带着回跳地址：整页跳过去，不走页内路由。网站的会话管理器只在页面加载时起步一次，
+        // 页内跳转后它还停在「没登录」时取到的状态——不倒计时、不到期前续期、不出快过期提示；
+        // 整页跳转让它在已登录的状态下重新起步（#453 嵌入样机实测后补的）。
+        window.location.assign(target)
+        return
+      }
       router.push("/")
       router.refresh()
     }

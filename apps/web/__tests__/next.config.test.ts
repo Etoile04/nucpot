@@ -90,9 +90,24 @@ const browseAliasRewrite = {
   destination: "/potentials",
 }
 
-/** Convenience composer for the full afterFiles payload (alias + LightRAG + /api-docs). */
+/** #453 嵌入样机：/nfmd/* 一律由 Next 转发到 FastAPI（不看 DISABLE_API_REWRITE——上游 nginx 不转这个前缀）。 */
+function nfmdRewrites(apiBase = "http://nucpot-prod-api:8000") {
+  return [
+    {
+      source: "/nfmd/:path*",
+      destination: `${apiBase}/nfmd/:path*`,
+    },
+  ]
+}
+
+/** Convenience composer for the full afterFiles payload (alias + LightRAG + /api-docs + /nfmd). */
 function afterFilesWith(lightragBase: string, apiBase = "http://nucpot-prod-api:8000") {
-  return [browseAliasRewrite, ...lightragRewrites(lightragBase), ...apiDocsRewrites(apiBase)]
+  return [
+    browseAliasRewrite,
+    ...lightragRewrites(lightragBase),
+    ...apiDocsRewrites(apiBase),
+    ...nfmdRewrites(apiBase),
+  ]
 }
 
 /** NFM-3303: the corpus index rewrite, always in beforeFiles. */

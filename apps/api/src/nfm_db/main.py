@@ -422,6 +422,13 @@ def create_app(
     for router, prefix, tags in routers if routers is not None else ALL_ROUTER_MOUNTS:
         application.include_router(router, prefix=prefix, tags=tags)
 
+    if routers is None:
+        # #453 嵌入交付: 整套装配时才尝试挂 nfmd-check; 环境变量
+        # NFMD453_MOUNT=1 显式打开, 缺省不挂 —— 宿主自己的启动与测试不受影响。
+        from nfm_db.nfmd_mount import mount_nfmd
+
+        mount_nfmd(application)
+
     return application
 
 

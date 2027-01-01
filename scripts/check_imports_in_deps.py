@@ -64,6 +64,11 @@ IMPORT_NAME_OVERRIDES: set[str] = {
 # and therefore safe to import even though they are not listed directly.
 # Keep this list SHORT — every entry is a potential blind spot.
 ALLOWLIST: set[str] = {
+    # nfmd-check annotate embed (#453 delivery): host-side dependency, NOT a
+    # pyproject dep by design — installed into the backend image at deploy time
+    # (prod-api.Dockerfile leg, PR #1616 deploy notes). CI api tests use the
+    # bridge's local IS_NULL/DbError fallback when the package is absent.
+    "nfmd_check",
     # Pulled in by scikit-learn
     "sklearn",
     "scipy",

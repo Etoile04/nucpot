@@ -23,6 +23,15 @@
 #   logs/gateway{,.err}.log                 truncate when big AND stale
 #   tmp/plugin-captures/*  npm/projects/*__openclaw-generation__*  gen dirs
 #   tmp/DockerDesktopUpdates/*  backups/*-bak              stale install mass
+#   tmp/*.dylib (top level)     ANGLE/Metal shader-JIT spill from the Chromium
+#                               driven by ~/.openclaw/browser (NFM-6256, first
+#                               seen 2026-12-29; NFM-6259) — orphaned when the
+#                               browser proc exits, ~0.8MB arm64 Mach-O each,
+#                               zero data value, regenerable. DOT-PREFIXED in
+#                               the wild (.fafdf…-00000000.dylib), so the sweep
+#                               globs both spellings. Stale >6h only, and
+#                               lsof-excluded: a dylib some process still maps
+#                               open is skipped (purge-recipe parity).
 #
 # Dry-run is the DEFAULT; only the LaunchAgent beat (04:50, deliberately
 # offset from the g2 docker cleanup at 04:20) passes --apply. Mirrors the
@@ -32,7 +41,8 @@
 #
 # usage: openclaw_cache_guard.sh [--apply] [--root DIR] [--now EPOCH]
 #        [--canary-age-min N] [--bak-keep N] [--oneoff-age-days N]
-#        [--gen-age-days N] [--backup-age-days N] [--log-max-bytes N] [-q]
+#        [--gen-age-days N] [--backup-age-days N] [--log-max-bytes N]
+#        [--dylib-age-min N] [-q]
 #
 # --root is refused unless the basename is .openclaw (or "/" / "$HOME", which
 # are always refused). OCGUARD_TEST_ROOT_OK=1 widens it to any .openclaw-named
@@ -51,6 +61,9 @@ ONEOFF_AGE_DAYS=14
 GEN_AGE_DAYS=14
 BACKUP_AGE_DAYS=30
 LOG_MAX_BYTES=52428800   # 50MB
+DYLIB_AGE_MIN=360        # 6h — NFM-6256 L-B spec: a live burst writes
+                         # ~0.55GiB/h; 6h of spill (~3.3GiB) is the ceiling
+                         # the retention pass should leave behind
 QUIET=0
 
 while [ $# -gt 0 ]; do
@@ -64,6 +77,7 @@ while [ $# -gt 0 ]; do
         --gen-age-days) GEN_AGE_DAYS="${2:?}"; shift ;;
         --backup-age-days) BACKUP_AGE_DAYS="${2:?}"; shift ;;
         --log-max-bytes) LOG_MAX_BYTES="${2:?}"; shift ;;
+        --dylib-age-min) DYLIB_AGE_MIN="${2:?}"; shift ;;
         -q|--quiet) QUIET=1 ;;
         *) echo "unknown arg: $1" >&2; exit 64 ;;
     esac
@@ -74,6 +88,7 @@ CANARY_AGE=$((CANARY_AGE_MIN * 60))
 ONEOFF_FLOOR=$((ONEOFF_AGE_DAYS * 86400))
 GEN_FLOOR=$((GEN_AGE_DAYS * 86400))
 BACKUP_FLOOR=$((BACKUP_AGE_DAYS * 86400))
+DYLIB_FLOOR=$((DYLIB_AGE_MIN * 60))
 
 RECLAIMED=0
 PRUNED=0
@@ -255,6 +270,44 @@ for d in "$ROOT"/backups/*-bak; do
     [ -d "$d" ] && [ ! -L "$d" ] || continue
     drop "$d" "plugin-backup" "$BACKUP_FLOOR"
 done
+
+# ---- 8. JIT-shader dylibs (NFM-6256 spill class; NFM-6259) --------------------------
+# Top-level tmp/*.dylib only (nested cache dirs keep theirs), age-gated, and
+# skipped when a process still maps the file open. The exclusion scan runs
+# once, only when candidates exist; lsof missing or failing is NOT an error —
+# the sweep proceeds unexcluded rather than never trimming. Both glob
+# spellings are needed: the spill is dot-prefixed in the wild and a plain
+# `*.dylib` glob never sees leading-dot names (NFM-6256 forensics).
+# OCGUARD_LSOF_BIN pins the lsof binary (test seam — the runner clamps PATH,
+# so PATH-shimming is not a reliable way to stub it).
+
+LSOF_BIN="${OCGUARD_LSOF_BIN:-lsof}"
+
+dylib_cands=()
+for f in "$ROOT"/tmp/*.dylib "$ROOT"/tmp/.*.dylib; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    dylib_cands+=("$f")
+done
+
+if [ "${#dylib_cands[@]}" -gt 0 ]; then
+    excl_file=""
+    if command -v "$LSOF_BIN" >/dev/null 2>&1; then
+        excl_file="$(mktemp "${TMPDIR:-/tmp}/ocguard-lsof.XXXXXX")"
+        "$LSOF_BIN" -wFn 2>/dev/null \
+            | grep -F "$ROOT/tmp/" \
+            | grep '\.dylib$' \
+            | sed 's/^n//' > "$excl_file" || true
+    fi
+    for f in "${dylib_cands[@]}"; do
+        if [ -n "$excl_file" ] && grep -Fxq -- "$f" "$excl_file"; then
+            continue
+        fi
+        drop "$f" "jit-dylib" "$DYLIB_FLOOR"
+    done
+    if [ -n "$excl_file" ]; then
+        rm -f -- "$excl_file"
+    fi
+fi
 
 # ---- summary ------------------------------------------------------------------------
 
