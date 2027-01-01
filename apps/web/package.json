@@ -55,7 +55,7 @@
     "@types/d3-zoom": "^3.0.9",
     "@types/graceful-fs": "^4.1.9",
     "@types/node": "^26.1.2",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "chrome-launcher": "^1.2.3",
